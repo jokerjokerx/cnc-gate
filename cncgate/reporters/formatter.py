@@ -1,0 +1,78 @@
+"""Output formatters for CNC-Gate validation results."""
+
+from __future__ import annotations
+
+import json
+
+from cncgate import __version__
+from cncgate.rules.engine import Severity, ValidationResult
+
+
+def format_json(result: ValidationResult) -> str:
+    """Format ValidationResult as pretty-printed JSON."""
+    return json.dumps(result.to_dict(), indent=2, ensure_ascii=False)
+
+
+def format_sarif(result: ValidationResult, target_file: str = "program.nc") -> str:
+    """Format ValidationResult as SARIF v2.1.0 for GitHub Code Scanning / CI."""
+    uri = target_file.replace("\\", "/")
+    sarif_results = []
+    for d in result.diagnostics:
+        level = "error" if d.severity == Severity.ERROR else "warning"
+        sarif_results.append(
+            {
+                "ruleId": d.rule_id,
+                "level": level,
+                "message": {"text": f"{d.message} Suggestion: {d.suggestion}".strip()},
+                "locations": [
+                    {
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": uri},
+                            "region": {"startLine": d.line},
+                        }
+                    }
+                ],
+            }
+        )
+
+    sarif: dict[str, object] = {
+        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "CNC-Gate",
+                        "version": __version__,
+                        "informationUri": "https://github.com/jokerjokerx/cnc-gate",
+                    }
+                },
+                "results": sarif_results,
+            }
+        ],
+    }
+    return json.dumps(sarif, indent=2, ensure_ascii=False)
+
+
+def format_text(result: ValidationResult, target_file: str = "program.nc") -> str:
+    """Format ValidationResult for human-readable terminal output."""
+    lines = [
+        f"CNC-Gate Report: {target_file}",
+        f"Lines: {result.total_lines} | Errors: {result.error_count} | Warnings: {result.warning_count}",
+    ]
+    if result.tools_used:
+        lines.append(f"Tools: {', '.join(f'T{t}' for t in result.tools_used)}")
+    lines.append(f"Est. Cut Time: {result.estimated_cut_time_min:.2f} min")
+    lines.append("-" * 60)
+
+    if not result.diagnostics:
+        lines.append("PASS: No safety issues detected.")
+        return "\n".join(lines)
+
+    for d in result.diagnostics:
+        lines.append(f"[{d.severity.value}] Line {d.line} ({d.rule_id}): {d.message}")
+        if d.raw_line.strip():
+            lines.append(f"  Code: {d.raw_line.strip()}")
+        if d.suggestion:
+            lines.append(f"  Fix : {d.suggestion}")
+    return "\n".join(lines)

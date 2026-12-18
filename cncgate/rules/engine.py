@@ -1,0 +1,613 @@
+"""Core safety rules engine for CNC-Gate."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+from cncgate.config import GateConfig
+from cncgate.dialects.parser import GCodeLine, parse_gcode
+from cncgate.state_machine.modal import ModalState, ModalStateMachine, StepResult
+
+_GROUPS = {
+    "motion": (0, 1, 2, 3, 80, *range(81, 90)),
+    "plane": (17, 18, 19),
+    "distance": (90, 91),
+    "arc center": (90.1, 91.1),
+    "units": (20, 21),
+    "cutter compensation": (40, 41, 42),
+    "length compensation": (43, 43.1, 49),
+    "work offset": (54, 54.1, 55, 56, 57, 58, 59, 59.1, 59.2, 59.3),
+    "return": (98, 99),
+    "feed": (93, 94, 95),
+    "non-modal": (4, 10, 28, 30, 52, 53, 92, 92.1, 92.2, 92.3),
+}
+_GROUP_BY_CODE = {code: name for name, codes in _GROUPS.items() for code in codes}
+_UNSUPPORTED = {10, 30, 43, 52, 54.1, 93, 95, *range(82, 90)}
+
+
+class Severity(str, Enum):
+    ERROR = "ERROR"
+    WARNING = "WARNING"
+
+
+@dataclass
+class Diagnostic:
+    line: int
+    rule_id: str
+    severity: Severity
+    message: str
+    raw_line: str
+    suggestion: str = ""
+    modal_snapshot: dict[str, object] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "line": self.line,
+            "rule_id": self.rule_id,
+            "severity": self.severity.value,
+            "message": self.message,
+            "raw_line": self.raw_line.strip(),
+            "suggestion": self.suggestion,
+            "modal_snapshot": self.modal_snapshot,
+        }
+
+
+@dataclass
+class ValidationResult:
+    diagnostics: list[Diagnostic] = field(default_factory=list)
+    envelope: dict[str, dict[str, float]] = field(default_factory=dict)
+    tools_used: list[int] = field(default_factory=list)
+    estimated_cut_time_min: float = 0.0
+    total_lines: int = 0
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for d in self.diagnostics if d.severity == Severity.ERROR)
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for d in self.diagnostics if d.severity == Severity.WARNING)
+
+    @property
+    def exit_code(self) -> int:
+        if self.error_count > 0:
+            return 1
+        if self.warning_count > 0:
+            return 2
+        return 0
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "summary": {
+                "total_lines": self.total_lines,
+                "errors": self.error_count,
+                "warnings": self.warning_count,
+                "exit_code": self.exit_code,
+                "tools_used": self.tools_used,
+                "estimated_cut_time_min": round(self.estimated_cut_time_min, 3),
+                "envelope": self.envelope,
+            },
+            "diagnostics": [d.to_dict() for d in self.diagnostics],
+        }
+
+
+def _check_syntax_and_semantics(
+    line: GCodeLine, state: ModalState, cfg: GateConfig
+) -> list[Diagnostic]:
+    """Reject ambiguous blocks before they can mutate the simulated position."""
+    diags: list[Diagnostic] = []
+
+    def error(rule: str, message: str) -> None:
+        diags.append(
+            Diagnostic(
+                line.line_number,
+                rule,
+                Severity.ERROR,
+                message,
+                line.raw_text,
+                "Check the controller syntax and configured offsets before retrying.",
+                state.snapshot(),
+            )
+        )
+
+    if line.unparsed_tokens:
+        error("ERR_UNPARSED_TOKEN", f"Unparsed tokens: {', '.join(line.unparsed_tokens)}")
+    groups = {}
+    codes = {w.value for w in line.get_words("G")}
+    for w in line.get_words("G"):
+        c = w.value
+        group = _GROUP_BY_CODE.get(c)
+        if group is None:
+            error("ERR_UNKNOWN_GCODE", f"Unknown G-code: G{c:g}")
+            continue
+        if c in _UNSUPPORTED:
+            error("ERR_UNSUPPORTED_GCODE", f"G{c:g} is recognized but cannot be simulated.")
+        if group in groups:
+            error(
+                "ERR_CONFLICTING_MODAL_CODES",
+                f"Conflicting {group} codes G{groups[group]:g} and G{c:g}.",
+            )
+        groups[group] = c
+        if c in (59.1, 59.2, 59.3) and f"G{c}" not in cfg.work_offsets:
+            error("ERR_MISSING_WORK_OFFSET", f"Configure G{c} in [work_offsets].")
+
+    letters = {w.letter for w in line.words}
+    for ax in "XYZABIJKRPLDHTFS":
+        if len(line.get_words(ax)) > 1:
+            error(
+                "ERR_DUPLICATE_AXIS" if ax in "XYZAB" else "ERR_DUPLICATE_WORD",
+                f"Duplicate {ax} word.",
+            )
+    for ax in sorted(letters & set("CUVW")):
+        error("ERR_UNSUPPORTED_AXIS", f"Axis {ax} is not modeled.")
+    for word in line.words:
+        if word.letter in "DHTL" and (
+            word.exact_int is None or word.value < (1 if word.letter == "L" else 0)
+        ):
+            error("ERR_INVALID_PARAMETER", f"Invalid integer parameter {word.raw}.")
+
+    motion = groups.get("motion")
+    plane = int(groups.get("plane", int(state.plane[1:])))
+    if 43.1 in codes and "non-modal" in groups:
+        error(
+            "ERR_CONFLICTING_MODAL_CODES",
+            "Do not combine a dynamic offset with non-modal operations.",
+        )
+    if codes & {28, 92, 43.1}:
+        if state.canned_cycle != "G80" and 28 not in codes:
+            error("ERR_UNSUPPORTED_GCODE", "Cancel drilling before changing offsets.")
+        if motion is not None:
+            error(
+                "ERR_CONFLICTING_MODAL_CODES", "Axis-setting block conflicts with another motion."
+            )
+        if 92 in codes and not letters.intersection("XYZAB"):
+            error("ERR_INVALID_PARAMETER", "G92 requires an axis.")
+        if 43.1 in codes and (not letters.intersection("XYZ") or letters.intersection("AB")):
+            error("ERR_INVALID_PARAMETER", "G43.1 requires a linear XYZ offset.")
+        return diags
+    if 4 in codes:
+        if motion is not None or letters.intersection("XYZABIJKR") or state.canned_cycle != "G80":
+            error("ERR_UNSUPPORTED_GCODE", "Axis-form dwell is not simulated.")
+        return diags
+
+    if 53 in codes and (
+        groups.get("distance", int(state.coord_mode[1:])) != 90
+        or groups.get("motion", int(state.motion_mode[1:])) not in (0, 1)
+    ):
+        error(
+            "ERR_UNSUPPORTED_GCODE",
+            "G53 requires absolute linear or rapid positioning in this model.",
+        )
+    if (
+        motion == 80
+        or (motion is None and state.motion_mode == "G80" and state.canned_cycle == "G80")
+    ) and letters.intersection("XYZAB"):
+        error("ERR_INVALID_PARAMETER", "Motion is cancelled. Specify a motion code.")
+    cycle = motion == 81 or (motion is None and state.canned_cycle == "G81")
+    if cycle:
+        context_changed = any(
+            group in groups and groups[group] != float(mode[1:])
+            for group, mode in (
+                ("units", state.units),
+                ("distance", state.coord_mode),
+                ("work offset", state.wcs),
+            )
+        ) or bool(codes & {92.1, 92.2, 92.3, 49})
+        if state.canned_cycle != "G80" and context_changed and not {"R", "Z"} <= letters:
+            error(
+                "ERR_UNSUPPORTED_GCODE",
+                "Restate R and Z when changing the cycle coordinate context.",
+            )
+        if plane != 17 or letters.intersection("ABIJK") or 53 in codes:
+            error("ERR_UNSUPPORTED_GCODE", "Only G17 XYZ work-coordinate drilling is modeled.")
+        if state.canned_cycle == "G80" and not {"R", "Z"} <= letters:
+            error("ERR_INVALID_PARAMETER", "The first G81 block requires R and Z.")
+        if (motion == 81 or letters.intersection("LR")) and not letters.intersection("XYZ"):
+            error("ERR_INVALID_PARAMETER", "A drilling block needs an axis.")
+    elif "L" in letters:
+        error("ERR_INVALID_PARAMETER", "L requires a supported cycle.")
+    arc = motion in (2, 3) or (
+        motion is None and state.canned_cycle == "G80" and state.motion_mode in ("G02", "G03")
+    )
+    if (
+        arc
+        and (motion in (2, 3) or letters.intersection("ABP"))
+        and not letters.intersection("XYZIJKR")
+    ):
+        error("ERR_INVALID_ARC_GEOMETRY", "Arc needs a radius or center.")
+    if arc and letters.intersection("XYZIJKR"):
+        center = {17: "IJ", 18: "IK", 19: "JK"}[plane]
+        absolute = groups.get("arc center", float(state.arc_center_mode[1:])) == 90.1
+        if "R" in letters and letters.intersection("IJK"):
+            error("ERR_INVALID_PARAMETER", "Specify a radius or center offsets, not both.")
+        if letters.intersection("IJK") - set(center):
+            error("ERR_INVALID_PARAMETER", "Center offset outside the arc plane.")
+        if absolute and "R" not in letters and not set(center) <= letters:
+            error("ERR_INVALID_PARAMETER", f"G90.1 requires both {center} center coordinates.")
+        for word in line.get_words("P"):
+            if word.exact_int is None or word.value < 1:
+                error("ERR_INVALID_PARAMETER", "Arc P must be a positive integer.")
+    return diags
+
+
+def _check_soft_limits(line: GCodeLine, step: StepResult, config: GateConfig) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    seen_axes: set[tuple[str, float]] = set()
+    state = step.next_state
+
+    def _check_axis(axis: str, val: float, bounds: tuple[float, float], context: str = "") -> None:
+        lo, hi = bounds
+        if val < lo - 1e-6 or val > hi + 1e-6:
+            key = (axis, round(val, 4))
+            if key in seen_axes:
+                return
+            seen_axes.add(key)
+            ctx = f" ({context})" if context else ""
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="ERR_SOFT_LIMIT_EXCEEDED",
+                    severity=Severity.ERROR,
+                    message=f"{axis}-axis position {val:.3f}{ctx} exceeds soft limits [{lo}, {hi}].",
+                    raw_line=line.raw_text,
+                    suggestion=f"Adjust {axis} coordinate or work offset ({state.wcs}) within [{lo}, {hi}].",
+                    modal_snapshot=state.snapshot(),
+                )
+            )
+
+    if step.intermediate_pos is not None:
+        for axis, val in zip("XYZAB", step.intermediate_pos, strict=True):
+            if line.get_value(axis) is not None:
+                _check_axis(axis, val, getattr(config.limits, axis.lower()), "G28 intermediate")
+
+    home_all = step.intermediate_pos is not None and not any(line.get_words(ax) for ax in "XYZAB")
+    if step.canned_r_z is not None:
+        _check_axis("Z", step.canned_r_z, config.limits.z, "canned cycle R-plane")
+    if step.canned_bottom_z is not None:
+        _check_axis("Z", step.canned_bottom_z, config.limits.z, "canned cycle Z-bottom")
+
+    if (
+        step.canned_bottom_z is not None
+        and step.canned_r_z is not None
+        and step.canned_bottom_z > step.canned_r_z
+    ):
+        diags.append(
+            Diagnostic(
+                line.line_number,
+                "ERR_INVALID_PARAMETER",
+                Severity.ERROR,
+                "Cycle bottom exceeds the R plane.",
+                line.raw_text,
+                modal_snapshot=state.snapshot(),
+            )
+        )
+    # Always check all commanded base axes
+    for axis, val, bounds in (
+        ("X", state.pos_x, config.limits.x),
+        ("Y", state.pos_y, config.limits.y),
+        ("Z", state.pos_z, config.limits.z),
+        ("A", state.pos_a, config.limits.a),
+        ("B", state.pos_b, config.limits.b),
+    ):
+        if home_all or line.get_value(axis) is not None:
+            _check_axis(axis, val, bounds)
+
+    # Additionally check arc extrema
+    if step.arc_geometry is not None and step.arc_geometry.valid:
+        ag = step.arc_geometry
+        if state.plane == "G18":
+            _check_axis("Z", ag.min_u, config.limits.z, "arc min")
+            _check_axis("Z", ag.max_u, config.limits.z, "arc max")
+            _check_axis("X", ag.min_v, config.limits.x, "arc min")
+            _check_axis("X", ag.max_v, config.limits.x, "arc max")
+        elif state.plane == "G19":
+            _check_axis("Y", ag.min_u, config.limits.y, "arc min")
+            _check_axis("Y", ag.max_u, config.limits.y, "arc max")
+            _check_axis("Z", ag.min_v, config.limits.z, "arc min")
+            _check_axis("Z", ag.max_v, config.limits.z, "arc max")
+        else:
+            _check_axis("X", ag.min_u, config.limits.x, "arc min")
+            _check_axis("X", ag.max_u, config.limits.x, "arc max")
+            _check_axis("Y", ag.min_v, config.limits.y, "arc min")
+            _check_axis("Y", ag.max_v, config.limits.y, "arc max")
+
+    return diags
+
+
+def _check_safe_z_rapid(
+    line: GCodeLine, prev_state: ModalState, next_state: ModalState, config: GateConfig
+) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    if (
+        next_state.motion_mode == "G00"
+        and not line.has_code("G", 28)
+        and next_state.canned_cycle == "G80"
+    ):
+        dx = abs(next_state.pos_x - prev_state.pos_x)
+        dy = abs(next_state.pos_y - prev_state.pos_y)
+        if (dx > 1e-6 or dy > 1e-6) and min(
+            prev_state.pos_z, next_state.pos_z
+        ) < config.safe_z - 1e-6:
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="WARN_RAPID_BELOW_SAFE_Z",
+                    severity=Severity.WARNING,
+                    message=(
+                        f"Horizontal G00 rapid move (dX={dx:.2f}, dY={dy:.2f}) while Z={next_state.pos_z:.2f} "
+                        f"is below safe_z ({config.safe_z:.2f})."
+                    ),
+                    raw_line=line.raw_text,
+                    suggestion=f"Retract to Z >= {config.safe_z:.2f} (e.g., G00 Z{config.safe_z:.1f}) before rapid XY move.",
+                    modal_snapshot=next_state.snapshot(),
+                )
+            )
+    return diags
+
+
+def _check_spindle_and_coolant(
+    line: GCodeLine, state: ModalState, config: GateConfig
+) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    has_motion = any(
+        line.get_value(ax) is not None for ax in ("X", "Y", "Z", "A", "B", "I", "J", "K")
+    )
+    is_cutting = state.motion_mode in ("G01", "G02", "G03") or state.canned_cycle != "G80"
+    active_mode = state.canned_cycle if state.canned_cycle != "G80" else state.motion_mode
+    if is_cutting and has_motion:
+        if state.spindle_state == "M05" or state.spindle_speed <= 0:
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="ERR_CUT_WITHOUT_SPINDLE",
+                    severity=Severity.ERROR,
+                    message=(
+                        f"Cutting move ({active_mode}) with spindle stopped "
+                        f"(state={state.spindle_state}, S={state.spindle_speed})."
+                    ),
+                    raw_line=line.raw_text,
+                    suggestion="Start spindle with M03 S<rpm> (or M04) before cutting.",
+                    modal_snapshot=state.snapshot(),
+                )
+            )
+        if state.feed_rate <= 0:
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="ERR_CUT_WITHOUT_FEED",
+                    severity=Severity.ERROR,
+                    message=f"Cutting move ({active_mode}) with feed rate F={state.feed_rate} <= 0.",
+                    raw_line=line.raw_text,
+                    suggestion="Specify a positive feed rate (e.g., F200.0) before or on this block.",
+                    modal_snapshot=state.snapshot(),
+                )
+            )
+        if config.rules.require_coolant_on_cut and state.coolant_state != "M08":
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="WARN_CUT_WITHOUT_COOLANT",
+                    severity=Severity.WARNING,
+                    message="Cutting move executed without coolant active (M08).",
+                    raw_line=line.raw_text,
+                    suggestion="Enable coolant with M08 before cutting.",
+                    modal_snapshot=state.snapshot(),
+                )
+            )
+    return diags
+
+
+def _check_tool_change(
+    line: GCodeLine, prev_state: ModalState, next_state: ModalState, config: GateConfig
+) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    if line.has_code("M", 6):
+        if prev_state.spindle_state != "M05":
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="ERR_TOOL_CHANGE_SPINDLE_ON",
+                    severity=Severity.ERROR,
+                    message="Tool change (M06) attempted while spindle is still running.",
+                    raw_line=line.raw_text,
+                    suggestion="Command M05 to stop spindle before M06.",
+                    modal_snapshot=next_state.snapshot(),
+                )
+            )
+        if (
+            prev_state.cutter_comp != "G40"
+            or prev_state.length_comp != "G49"
+            or prev_state.canned_cycle != "G80"
+        ):
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="WARN_TOOL_CHANGE_MODAL_ACTIVE",
+                    severity=Severity.WARNING,
+                    message=(
+                        f"Tool change (M06) with active modal compensation/cycle "
+                        f"(comp={prev_state.cutter_comp}, len={prev_state.length_comp}, cycle={prev_state.canned_cycle})."
+                    ),
+                    raw_line=line.raw_text,
+                    suggestion="Cancel modal states with G40 G49 G80 before M06.",
+                    modal_snapshot=next_state.snapshot(),
+                )
+            )
+        if prev_state.pos_z < config.tool_change_z - 1e-6:
+            diags.append(
+                Diagnostic(
+                    line=line.line_number,
+                    rule_id="ERR_TOOL_CHANGE_LOW_Z",
+                    severity=Severity.ERROR,
+                    message=f"Tool change (M06) at Z={prev_state.pos_z:.2f} below tool_change_z ({config.tool_change_z:.2f}).",
+                    raw_line=line.raw_text,
+                    suggestion=f"Retract Z to >= {config.tool_change_z:.2f} (e.g., G28 G91 Z0) before M06.",
+                    modal_snapshot=next_state.snapshot(),
+                )
+            )
+    return diags
+
+
+def _check_arc_and_cutter_comp(
+    line: GCodeLine, step: StepResult, config: GateConfig
+) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    prev_state = step.prev_state
+    next_state = step.next_state
+
+    if step.arc_geometry is not None and not step.arc_geometry.valid:
+        diags.append(
+            Diagnostic(
+                line=line.line_number,
+                rule_id="ERR_INVALID_ARC_GEOMETRY",
+                severity=Severity.ERROR,
+                message=f"Invalid arc geometry: {step.arc_geometry.error_reason}",
+                raw_line=line.raw_text,
+                suggestion="Verify arc endpoint, radius R, or I/J/K center offsets.",
+                modal_snapshot=next_state.snapshot(),
+            )
+        )
+
+    if not config.rules.strict_cutter_comp:
+        return diags
+
+    comp_changed = prev_state.cutter_comp != next_state.cutter_comp
+    if comp_changed and next_state.motion_mode in ("G02", "G03"):
+        diags.append(
+            Diagnostic(
+                line=line.line_number,
+                rule_id="ERR_CUTTER_COMP_ARC_ENTRY_EXIT",
+                severity=Severity.ERROR,
+                message=f"Cutter compensation ({next_state.cutter_comp}) cannot be enabled/cancelled during arc ({next_state.motion_mode}).",
+                raw_line=line.raw_text,
+                suggestion="Use G00 or G01 linear move when enabling (G41/G42) or cancelling (G40) cutter compensation.",
+                modal_snapshot=next_state.snapshot(),
+            )
+        )
+
+    if next_state.cutter_comp in ("G41", "G42"):
+        tool_id = (
+            next_state.tool_d_offset if next_state.tool_d_offset > 0 else next_state.tool_number
+        )
+        offset_label = (
+            f"D{next_state.tool_d_offset}"
+            if next_state.tool_d_offset > 0
+            else f"T{next_state.tool_number}"
+        )
+        if tool_id not in config.tools:
+            if comp_changed or line.get_value("D") is not None:
+                diags.append(
+                    Diagnostic(
+                        line=line.line_number,
+                        rule_id="ERR_UNKNOWN_TOOL_OFFSET",
+                        severity=Severity.ERROR,
+                        message=f"Cutter compensation ({next_state.cutter_comp}) references unknown tool/offset {offset_label}.",
+                        raw_line=line.raw_text,
+                        suggestion=f"Define tool radius for {offset_label} in .cncgate.toml [tools].",
+                        modal_snapshot=next_state.snapshot(),
+                    )
+                )
+        elif (
+            next_state.motion_mode in ("G02", "G03")
+            and step.arc_geometry is not None
+            and step.arc_geometry.valid
+        ):
+            # Inside (concave) arc: G41 (left) + G03 (CCW) OR G42 (right) + G02 (CW)
+            is_concave = (next_state.cutter_comp == "G41" and next_state.motion_mode == "G03") or (
+                next_state.cutter_comp == "G42" and next_state.motion_mode == "G02"
+            )
+            tool_r = config.tools[tool_id]
+            if is_concave and step.arc_geometry.radius < tool_r - 1e-6:
+                diags.append(
+                    Diagnostic(
+                        line=line.line_number,
+                        rule_id="ERR_CUTTER_COMP_INTERFERENCE",
+                        severity=Severity.ERROR,
+                        message=(
+                            f"Concave arc radius R={step.arc_geometry.radius:.3f} is smaller than {offset_label} "
+                            f"radius {tool_r:.3f} under {next_state.cutter_comp}."
+                        ),
+                        raw_line=line.raw_text,
+                        suggestion="Increase arc radius >= tool radius or use a smaller tool.",
+                        modal_snapshot=next_state.snapshot(),
+                    )
+                )
+    return diags
+
+
+def _check_g28_missing_g91(line: GCodeLine, next_state: ModalState) -> list[Diagnostic]:
+    diags: list[Diagnostic] = []
+    if (
+        line.has_code("G", 28)
+        and next_state.coord_mode == "G90"
+        and any(line.get_value(ax) is not None for ax in "XYZAB")
+    ):
+        diags.append(
+            Diagnostic(
+                line.line_number,
+                "WARN_G28_WITHOUT_G91",
+                Severity.WARNING,
+                "G28 in absolute mode travels through the programmed intermediate point.",
+                line.raw_text,
+                "Verify the intermediate point, reference position and distance mode.",
+                next_state.snapshot(),
+            )
+        )
+    return diags
+
+
+def validate_gcode(
+    gcode_text: str,
+    dialect: str | None = None,
+    config: GateConfig | None = None,
+) -> ValidationResult:
+    """Validate G-code text against safety rules and return ValidationResult."""
+    cfg = config or GateConfig()
+    active_dialect = (dialect or cfg.dialect).lower()
+    lines = parse_gcode(gcode_text, dialect=active_dialect)
+    sm = ModalStateMachine(config=cfg)
+    diagnostics: list[Diagnostic] = []
+
+    for line in lines:
+        if sm.state.program_ended:
+            break
+        if not line.words and not line.unparsed_tokens:
+            continue
+        problems = _check_syntax_and_semantics(line, sm.state, cfg)
+        if problems:
+            diagnostics.extend(problems)
+            if line.has_code("M", 2) or line.has_code("M", 30):
+                break
+            continue
+        step = sm.step(line)
+        if line.has_code("G", 92) or line.has_code("G", 43.1):
+            continue
+        diagnostics.extend(_check_g28_missing_g91(line, step.next_state))
+        diagnostics.extend(_check_tool_change(line, step.prev_state, step.next_state, cfg))
+        diagnostics.extend(_check_soft_limits(line, step, cfg))
+        diagnostics.extend(_check_safe_z_rapid(line, step.prev_state, step.next_state, cfg))
+        if not line.has_code("G", 28):
+            diagnostics.extend(_check_spindle_and_coolant(line, step.next_state, cfg))
+        diagnostics.extend(_check_arc_and_cutter_comp(line, step, cfg))
+
+    envelope = {
+        "min": {
+            "x": round(sm.min_pos[0], 4),
+            "y": round(sm.min_pos[1], 4),
+            "z": round(sm.min_pos[2], 4),
+        },
+        "max": {
+            "x": round(sm.max_pos[0], 4),
+            "y": round(sm.max_pos[1], 4),
+            "z": round(sm.max_pos[2], 4),
+        },
+    }
+
+    return ValidationResult(
+        diagnostics=diagnostics,
+        envelope=envelope,
+        tools_used=sm.tools_used,
+        estimated_cut_time_min=sm.estimated_cut_time_min,
+        total_lines=len(lines),
+    )

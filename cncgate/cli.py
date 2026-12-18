@@ -1,0 +1,91 @@
+"""Headless CLI entrypoint for CNC-Gate."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from cncgate import __version__
+from cncgate.config import load_config
+from cncgate.dialects.parser import SUPPORTED_DIALECTS
+from cncgate.reporters.formatter import format_json, format_sarif, format_text
+from cncgate.rules.engine import validate_gcode
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cncgate",
+        description="CNC-Gate: Headless G-code static safety, cutter compensation & travel-limit validator.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    check_p = subparsers.add_parser("check", help="Validate a G-code file")
+    check_p.add_argument("file", help="Path to the G-code (.nc/.gcode/.tap) file")
+    check_p.add_argument(
+        "--dialect",
+        choices=SUPPORTED_DIALECTS,
+        default=None,
+        help="G-code dialect (overrides .cncgate.toml)",
+    )
+    check_p.add_argument("--config", default=None, help="Path to .cncgate.toml config file")
+    check_p.add_argument(
+        "--format",
+        choices=("text", "json", "sarif"),
+        default="text",
+        help="Output format (default: text)",
+    )
+    check_p.add_argument("--out", default=None, help="Optional output file path")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "check":
+        target = Path(args.file)
+        if not target.exists():
+            print(f"Error: File not found: {target}", file=sys.stderr)
+            return 1
+
+        try:
+            cfg = load_config(args.config)
+            gcode_text = target.read_text(encoding="utf-8", errors="strict")
+            result = validate_gcode(gcode_text, dialect=args.dialect, config=cfg)
+        except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+        if args.format == "json":
+            output = format_json(result)
+        elif args.format == "sarif":
+            output = format_sarif(result, target_file=str(target))
+        else:
+            output = format_text(result, target_file=str(target))
+
+        if args.out:
+            try:
+                out_path = Path(args.out)
+                if out_path.resolve() == target.resolve() or (
+                    out_path.exists() and out_path.samefile(target)
+                ):
+                    print("Error: Output path cannot overwrite the input file.", file=sys.stderr)
+                    return 1
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(output, encoding="utf-8")
+            except OSError as exc:
+                print(f"Error writing output file: {exc}", file=sys.stderr)
+                return 1
+        else:
+            print(output)
+
+        return result.exit_code
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

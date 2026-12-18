@@ -1,0 +1,32 @@
+[machine]
+dialect = "fanuc" # fanuc | siemens840d | haas | linuxcnc | grbl
+units = "mm"
+safe_z = 50.0
+tool_change_z = 50.0
+
+[limits]
+x = [-400.0, 400.0]
+y = [-250.0, 250.0]
+z = [-300.0, 50.0]
+
+[tools]
+# Tool number -> radius (mm)
+T1 = 5.0
+T2 = 3.0
+T3 = 6.0
+
+[rules]
+require_coolant_on_cut = false
+strict_cutter_comp = true
+
+# Optional G28 machine reference. Replace these examples with verified machine values.
+# [reference]
+# x = 0.0
+# y = 0.0
+# z = 50.0
+# a = 0.0
+# b = 0.0
+
+# [work_offsets]
+# G54 = [0.0, 0.0, 0.0]
+# "G59.3" = [0.0, 0.0, 0.0]

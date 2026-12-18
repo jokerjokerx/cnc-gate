@@ -1,0 +1,8 @@
+include LICENSE
+include README.md
+include ENGINEERING_GUIDE.md
+include .cncgate.toml
+recursive-include examples *.nc
+recursive-include tests *.py
+include README.zh-CN.md
+include docs/arc-limit.svg

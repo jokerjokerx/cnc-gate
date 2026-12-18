@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="362" viewBox="0 0 1120 362" role="img" aria-labelledby="title desc">
+<title id="title">CNC-Gate | G-code path inspection</title>
+<desc id="desc">A counterclockwise semicircle starts and ends at X390. Its rightmost point at X410 exceeds the X400 limit by ten millimeters.</desc>
+<defs>
+<pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#2a3e49" stroke-width="1"/></pattern>
+<pattern id="stripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V10" stroke="#ff835e" stroke-width="2" opacity=".22"/></pattern>
+</defs>
+<rect width="1120" height="362" fill="#0c1820" rx="16"/>
+<g font-family="monospace" font-size="18" fill="#a7bac5">
+<text x="46" y="60" fill="#61efca" letter-spacing="3">CNC-GATE  /  G-CODE LINTER</text>
+<g font-family="Arial,sans-serif" font-size="49" font-weight="700" fill="#f6fafb">
+<text x="44" y="139">Both ends at X390.</text>
+<text x="44" y="199">The arc hits <tspan fill="#ff906d">X410.</tspan></text>
+</g>
+<text x="46" y="265" fill="#cde1e9">G3 X390 Y20 I0 J20 F100</text>
+<text x="46" y="309" fill="#ff906d">+10 mm beyond the X limit</text>
+<rect x="580" y="18" width="519" height="326" fill="url(#grid)"/>
+<rect x="840" y="18" width="259" height="326" fill="url(#stripe)"/>
+<path d="M840 20V342" stroke="#ff906d" stroke-dasharray="6 6" stroke-width="2"/>
+<path d="M780 60V300M760 180H900" stroke="#abc8cb" stroke-dasharray="4 5"/>
+<path d="M780 300A120 120 0 0 0 780 60" fill="none" stroke="#61efca" stroke-width="6"/>
+<path d="M840 283.923A120 120 0 0 0 840 76.077" fill="none" stroke="#ff906d" stroke-width="6"/>
+<g fill="#61efca"><circle cx="780" cy="60" r="7"/><circle cx="780" cy="300" r="7"/></g>
+<g fill="#ff906d"><circle cx="900" cy="180" r="8"/><text x="925" y="187" font-size="24" font-weight="bold">X410</text><text x="858" y="48">LIMIT X400</text></g>
+<g text-anchor="end" fill="#eef7fb"><text x="758" y="66">END X390</text><text x="758" y="306">START X390</text><text x="758" y="186" fill="#a7bac5">R20</text></g>
+</g></svg>

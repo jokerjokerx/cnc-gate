@@ -1,0 +1,116 @@
+# CNC-Gate
+
+[![CI](https://github.com/jokerjokerx/cnc-gate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jokerjokerx/cnc-gate/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11%20to%203.14-31688e)](pyproject.toml)
+[![License](https://img.shields.io/badge/license-MIT-187f69)](LICENSE)
+[简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
+
+**Lint CNC G-code locally, in CI, or from an MCP client.** The Python CLI has no runtime dependencies. It reads a program and a machine profile, then reports line numbers, rule IDs and machine state.
+
+![Arc endpoints at X390, peak X410, machine limit X400](docs/arc-limit.svg)
+
+## Reproduce a 10 mm overtravel
+
+The [six-line fixture](examples/arc_overtravel.nc) starts at (390, −20) and ends at (390, 20). The counterclockwise arc passes through (410, 0). Checking the endpoints alone misses the violation.
+
+> [!WARNING]
+> These files are static test inputs. Never run them on machinery. A clean report cannot certify a toolpath. Verify the program, offsets, tooling and fixtures independently.
+
+```bash
+git clone https://github.com/jokerjokerx/cnc-gate.git
+cd cnc-gate
+python -m pip install .
+cncgate check examples/arc_overtravel.nc --dialect linuxcnc
+```
+
+Expected result on line 5 with the included profile (exit code 1)
+
+```text
+[ERROR] Line 5 (ERR_SOFT_LIMIT_EXCEEDED): X-axis position 410.000 (arc max) exceeds soft limits [-400.0, 400.0].
+```
+
+Try [the passing fixture](examples/safe_part.nc) for exit code 0. The [multi-error fixture](examples/unsafe_part.nc) produces five errors and two warnings.
+
+## What it checks
+
+- **Travel** — linear and rotary endpoints, planar arc extrema, helical moves, multi-turn arcs, work offsets and G28 intermediate points.
+- **Machining state** — spindle and feed, tool changes, horizontal rapid moves below the configured height, G81 drilling and selected cutter compensation errors.
+- **Program structure** — conflicting modal commands, duplicate coordinates, invalid arc geometry and unsupported operations.
+
+## Automate a check
+
+```bash
+cncgate check examples/safe_part.nc --format json
+cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
+```
+
+Exit codes:
+- `0`: Pass (no errors or warnings)
+- `1`: Blocking `ERROR` diagnostics found
+- `2`: Only `WARNING` diagnostics found
+
+## Configuration (`.cncgate.toml`)
+
+```toml
+[machine]
+dialect = "fanuc" # fanuc | siemens840d | haas | linuxcnc | grbl
+units = "mm"
+safe_z = 50.0
+
+[limits]
+x = [-400.0, 400.0]
+y = [-250.0, 250.0]
+z = [-300.0, 50.0]
+
+[tools]
+T1 = 5.0
+T2 = 3.0
+
+[rules]
+require_coolant_on_cut = false
+strict_cutter_comp = true
+```
+
+## Simulation scope
+
+The dialect switch selects a shared subset with Siemens numeric assignment parsing. Offset and cycle tests use the [LinuxCNC G-code reference](https://linuxcnc.org/docs/stable/html/gcode/g-code.html). Check controller-specific behavior independently.
+
+- Coordinates start at X/Y/A/B zero and Z equal to safe_z. The default feed mode is G94. Time estimates cover modeled feed paths only.
+- The current working directory supplies .cncgate.toml unless an explicit path is passed. XYZ work offsets use machine units. G54 through G59 default to zero. G59.1 through G59.3 need explicit entries with quoted keys such as "G59.3" under [work_offsets].
+- G92 stores XYZAB offsets. G92.1 clears them, G92.2 suspends them, and G92.3 restores them within one validation. State from earlier programs is unavailable.
+- G28 checks the programmed intermediate point with offsets and then the selected machine reference axes. Define x, y, z, a and b in [reference]. Unspecified X/Y/A/B default to zero and Z defaults to tool_change_z. Confirm these assumptions on your machine.
+- G43.1 sets linear dynamic offsets and G49 cancels them. G53 uses absolute machine coordinates. G17 G81 supports G98/G99, inherited depths and positive integer L repeats. Repeat extrema and feed distance are calculated without expanding every hole.
+- Recognized operations outside this model, including G43 table lookup, G54.1, G82 through G89, G93 and G95, return ERR_UNSUPPORTED_GCODE. Unknown codes, ambiguous blocks and missing extended offsets also block validation. The report skips blocks rejected by syntax checks. After an error, subsequent positions are estimates.
+- This tool does not model fixtures, stock, controller macros, arbitrary M codes, acceleration, exact compensated tool paths or collision volumes. The envelope summarizes XYZ. Rotary limits are checked separately. Review the configured offsets and verify paths independently.
+
+
+## MCP Server
+
+Install the optional SDK from the project root and start the server over stdio. Use a trusted local client and a verified machine configuration.
+
+```bash
+python -m pip install ".[mcp]"
+cncgate-mcp
+```
+
+Exposed tools:
+- `validate(gcode, dialect, config_path)`
+- `simulate_trace(gcode, dialect, config_path)`
+- `suggest_fix(gcode, line_number, dialect, config_path)`
+
+## Development
+
+```bash
+pip install -e ".[dev,mcp]"
+pytest -v
+ruff check .
+ruff format --check .
+```
+
+## Contributing
+
+Found a false positive or a missed limit? [Open a reproducible case](https://github.com/jokerjokerx/cnc-gate/issues/new/choose) with a short synthetic program, dialect, relevant offsets and expected coordinates. Keep production files and customer geometry private.
+
+## License
+
+MIT

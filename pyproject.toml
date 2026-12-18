@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cnc-gate"
+version = "0.1.0"
+description = "Headless CLI static safety, cutter compensation, and travel-limit validator for CNC G-code with built-in MCP Server"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [
+    {name = "CNC-Gate Contributors"}
+]
+keywords = ["cnc", "gcode", "cam", "manufacturing", "mcp", "static-analysis", "fanuc", "siemens"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/jokerjokerx/cnc-gate"
+Issues = "https://github.com/jokerjokerx/cnc-gate/issues"
+Releases = "https://github.com/jokerjokerx/cnc-gate/releases"
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.0.0"]
+dev = ["pytest>=8.0.0", "ruff>=0.4.0"]
+
+[project.scripts]
+cncgate = "cncgate.cli:main"
+cncgate-mcp = "cncgate.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["cncgate*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
