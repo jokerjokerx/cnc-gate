@@ -1,6 +1,12 @@
 name: CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to test and release
+        required: true
+        type: string
   push:
     branches: [ main, master ]
     tags: ["v*"]
@@ -19,6 +25,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
@@ -48,21 +57,24 @@ jobs:
           python -c "import json; d=json.load(open('arc.json')); assert d['summary']['envelope']['max']['x']==410 and d['diagnostics'][0]['line']==5"
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: test
+    env:
+      VERSION_TAG: ${{ inputs.tag || github.ref_name }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ format('refs/tags/{0}', env.VERSION_TAG) }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Check version and build distributions
         run: |
-          test "$GITHUB_REF_NAME" = "v$(python -c 'import cncgate; print(cncgate.__version__)')"
+          test "$VERSION_TAG" = "v$(python -c 'import cncgate; print(cncgate.__version__)')"
           python -m pip install build twine
           python -m build
           python -m twine check --strict dist/*
@@ -72,4 +84,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "CNC-Gate $GITHUB_REF_NAME" --notes-file RELEASE.md
+          gh release create "$VERSION_TAG" dist/* --verify-tag --title "CNC-Gate $VERSION_TAG" --notes-file RELEASE.md
