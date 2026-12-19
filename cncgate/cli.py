@@ -9,8 +9,9 @@ from pathlib import Path
 from cncgate import __version__
 from cncgate.config import DEFAULT_CONFIG_PATH, load_config
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
-from cncgate.reporters.compare import ReportError, compare_reports, format_changes
+from cncgate.reporters.compare import ReportError, compare_with_provenance, format_changes
 from cncgate.reporters.formatter import format_json, format_sarif, format_text
+from cncgate.reporters.provenance import make_provenance
 from cncgate.rules.engine import validate_gcode
 
 
@@ -53,8 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
         "compare",
         help="Compare rule counts in two saved JSON reports",
         description=(
-            "Compare rule counts only; report provenance and individual findings are not matched. "
-            "Exit 0: no count increased; 1: a count increased; 2: input error."
+            "Compare counts, not individual findings. Recorded version, dialect and profile must match. "
+            "Exit 0: no count increased; 1: a count increased; 2: invalid input or mismatched provenance."
         ),
     )
     compare_p.add_argument("baseline", type=Path, help="Earlier CNC-Gate JSON report")
@@ -69,10 +70,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "compare":
         try:
-            changes = compare_reports(args.baseline, args.candidate)
+            changes, note = compare_with_provenance(args.baseline, args.candidate)
         except ReportError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
+        if note:
+            print(f"Note: {note}", file=sys.stderr)
         print(format_changes(changes, args.format))
         return int(any(c.delta > 0 for c in changes))
 
@@ -91,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         if args.format == "json":
-            output = format_json(result)
+            output = format_json(result, provenance=make_provenance(cfg, args.dialect))
         elif args.format == "sarif":
             output = format_sarif(result, target_file=str(target))
         else:
