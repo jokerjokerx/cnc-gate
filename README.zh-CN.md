@@ -20,7 +20,7 @@ python -m pip install .
 cncgate check examples/arc_overtravel.nc --dialect linuxcnc
 ```
 
-第 5 行应出现 `ERR_SOFT_LIMIT_EXCEEDED`，最大 X 为 410。退出码 0 表示未发现问题，1 表示有错误或执行失败，2 表示仅有警告。
+最后一条命令故意触发诊断，预期退出 **1**；设置遇错即停的脚本应把它单独执行。第 5 行应出现 `ERR_SOFT_LIMIT_EXCEEDED`，最大 X 为 410。
 
 | 示例 | 预期结果 |
 |---|---|
@@ -32,6 +32,13 @@ cncgate check examples/arc_overtravel.nc --dialect linuxcnc
 ```bash
 cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
+```
+
+第二条会写出用于代码扫描平台的 SARIF 报告，并按预期退出 **1**。对 `check` 而言，**0** 表示当前配置的静态检查没有诊断，不是安全认证；**1** 既可能是报告有错误，也可能是输入、配置或写出失败；**2** 可能是报告里只有警告，也可能是命令参数无效、没有生成报告。CI 应保留标准错误并查看**本次运行**生成的报告，不能仅凭退出码判断。SARIF 不能当作 `compare` 的输入。
+
+若需 MCP，可另行启动：
+
+```bash
 python -m pip install ".[mcp]"
 cncgate-mcp
 ```
@@ -40,10 +47,16 @@ MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fi
 
 ### 比较修改前后的两份报告
 
+**五分钟走通报告流程。** 按上面步骤从源码安装后，在仓库根目录执行四条命令：预览配置，在 Git 忽略的 `build/` 下生成两份实际 JSON 报告，再作比较。不会修改输入文件。
+
 ```bash
-cncgate compare baseline.json candidate.json
-cncgate compare baseline.json candidate.json --format json
+cncgate profile
+cncgate check examples/safe_part.nc --format json --out build/quickstart/baseline.json
+cncgate check examples/safe_part.nc --format json --out build/quickstart/candidate.json
+cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json --require-provenance --format json
 ```
+
+四条命令都应退出 **0**。这里故意用同一个仓库示例跑两次作为对照，预期结果是 `{"has_increases": false, "changes": []}`。实际审查时，把旧版程序的报告存为 baseline，新版存为 candidate，保持检查条件一致。
 
 对同一程序的两个修订版，用 `check --format json` 分别生成报告。比较只读报告，按严重等级和规则编号统计差值，不受行号、诊断顺序或文字变化影响。例如，`ERROR ERR_UNKNOWN_GCODE: 0 -> 2 (+2)` 表示该规则多报了两个错误。
 
