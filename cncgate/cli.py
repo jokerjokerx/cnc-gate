@@ -12,15 +12,10 @@ from cncgate import __version__
 from cncgate.config import DEFAULT_CONFIG_PATH, load_config, load_config_with_source
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 from cncgate.reporters.compare import ReportError, compare_with_provenance, format_changes
+from cncgate.reporters.file_output import ReportOutputConflict, write_report
 from cncgate.reporters.formatter import format_counts_json, format_json, format_sarif, format_text
 from cncgate.reporters.provenance import format_profile, make_provenance
 from cncgate.rules.engine import validate_gcode
-
-
-def _same_destination(output: Path, source: Path) -> bool:
-    return output.resolve() == source.resolve() or (
-        output.exists() and source.exists() and output.samefile(source)
-    )
 
 
 def _print_result(output: str, *, json_output: bool = False) -> None:
@@ -165,18 +160,14 @@ def main(argv: list[str] | None = None) -> int:
             output = format_text(result, target_file=str(target))
 
         if args.out:
+            config_files = (DEFAULT_CONFIG_PATH,)
+            if args.config is not None:
+                config_files += (Path(args.config),)
             try:
-                out_path = Path(args.out)
-                if _same_destination(out_path, target):
-                    print("Error: Output path cannot overwrite the input file.", file=sys.stderr)
-                    return 1
-                if _same_destination(out_path, DEFAULT_CONFIG_PATH) or (
-                    args.config is not None and _same_destination(out_path, Path(args.config))
-                ):
-                    print("Error: Output path cannot overwrite the config file.", file=sys.stderr)
-                    return 1
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(output, encoding="utf-8")
+                write_report(Path(args.out), output, input_file=target, config_files=config_files)
+            except ReportOutputConflict as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
             except OSError as exc:
                 print(f"Error writing output file: {exc}", file=sys.stderr)
                 return 1
