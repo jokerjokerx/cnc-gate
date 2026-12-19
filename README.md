@@ -23,7 +23,7 @@ python -m pip install .
 cncgate check examples/arc_overtravel.nc --dialect linuxcnc
 ```
 
-Expected result on line 5 with the included profile (exit code 1)
+This is an intentional finding: the final command exits **1**, so run it separately in a fail-fast shell. Expected result on line 5 with the included profile:
 
 ```text
 [ERROR] Line 5 (ERR_SOFT_LIMIT_EXCEEDED): X-axis position 410.000 (arc max) exceeds soft limits [-400.0, 400.0].
@@ -44,17 +44,31 @@ cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
 ```
 
-Exit codes:
-- `0`: Pass (no errors or warnings)
-- `1`: Blocking `ERROR` diagnostics found
-- `2`: Only `WARNING` diagnostics found
+The second command writes a **SARIF** report and intentionally exits **1**. For `check`:
+- **0**: the configured static checks reported no diagnostics, not a safety certification.
+- **1**: at least one error was reported, **or** an input/config/output operation failed.
+- **2**: the report contains warnings only. Invalid command-line arguments can also exit 2 without a report.
+
+In CI, preserve stderr and inspect the report produced by **this run**; an exit code alone does
+not tell you whether a report was generated. SARIF is for code-scanning integrations, not `compare`.
 
 ### Compare two saved JSON reports
 
+**Five-minute walkthrough (unreleased source features).** The published v0.1.0 wheel only has
+`check`; it does not include `profile` or `compare`. Install the cloned `main` source with
+`python -m pip install .` as above, then run these four commands from the repository root. They preview the profile, save two actual CNC-Gate JSON reports under the
+ignored `build/` directory, and compare them. No source files are changed.
+
 ```bash
-cncgate compare baseline.json candidate.json
-cncgate compare baseline.json candidate.json --format json
+cncgate profile
+cncgate check examples/safe_part.nc --format json --out build/quickstart/baseline.json
+cncgate check examples/safe_part.nc --format json --out build/quickstart/candidate.json
+cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json --require-provenance --format json
 ```
+
+All four commands exit **0**. Using the same bundled fixture twice is a control: expect
+`{"has_increases": false, "changes": []}`. For a real review, save the first revision as the
+baseline and the next revision as the candidate; keep the checker settings the same.
 
 Compare two revisions of the same program. The command reads only the reports and groups changes
 by severity and rule ID, ignoring line shifts, diagnostic order and message text. For example,
