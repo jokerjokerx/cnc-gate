@@ -50,6 +50,11 @@ On the current source branch, if the console encoding cannot represent a charact
 SARIF written to stdout use standard JSON escapes without changing the decoded report. Text
 output displays an escape for unsupported characters. `--out` continues to write UTF-8.
 
+On the current source branch, `--out` stages the complete report in the destination directory
+before replacing it. A failed write does not truncate a previous report. A symlink to a regular
+report is kept and its destination is updated; replacing a hardlinked report name does not
+rewrite the other names. Report output cannot replace any input or configuration alias.
+
 The second command writes a **SARIF** report and intentionally exits **1**. For `check`:
 - **0**: the configured static checks reported no diagnostics, not a safety certification.
 - **1**: at least one error was reported, **or** an input/config/output operation failed.
