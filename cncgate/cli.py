@@ -67,12 +67,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Compare rule counts in two saved JSON reports",
         description=(
             "Compare counts, not individual findings. Recorded version, dialect and profile must match. "
-            "Exit 0: no count increased; 1: a count increased; 2: invalid input or mismatched provenance."
+            "Exit 0: no count increased; 1: a count increased; 2: invalid input, mismatched or required-but-missing provenance."
         ),
     )
     compare_p.add_argument("baseline", type=Path, help="Earlier CNC-Gate JSON report")
     compare_p.add_argument("candidate", type=Path, help="New CNC-Gate JSON report")
     compare_p.add_argument("--format", choices=("text", "json"), default="text")
+    compare_p.add_argument(
+        "--require-provenance",
+        action="store_true",
+        help="Exit 2 without a comparison if either report lacks checker/profile metadata",
+    )
     return parser
 
 
@@ -99,7 +104,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "compare":
         try:
-            changes, note = compare_with_provenance(args.baseline, args.candidate)
+            changes, note = compare_with_provenance(
+                args.baseline, args.candidate, require_provenance=args.require_provenance
+            )
         except ReportError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
