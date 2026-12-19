@@ -46,6 +46,10 @@ cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --ou
 
 Program files may be UTF-8 with or without one leading byte-order mark (BOM); invalid UTF-8 still fails to decode.
 
+On the current source branch, if the console encoding cannot represent a character, JSON and
+SARIF written to stdout use standard JSON escapes without changing the decoded report. Text
+output displays an escape for unsupported characters. `--out` continues to write UTF-8.
+
 The second command writes a **SARIF** report and intentionally exits **1**. For `check`:
 - **0**: the configured static checks reported no diagnostics, not a safety certification.
 - **1**: at least one error was reported, **or** an input/config/output operation failed.
