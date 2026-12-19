@@ -9,6 +9,8 @@ from pathlib import Path
 
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 
+DEFAULT_CONFIG_PATH = Path(".cncgate.toml")
+
 
 @dataclass
 class MachineLimits:
@@ -63,9 +65,8 @@ def load_config(config_path: str | Path | None = None) -> GateConfig:
     """Load and validate GateConfig from a TOML file, or return defaults if not provided."""
     cfg = GateConfig()
     if config_path is None:
-        default_path = Path(".cncgate.toml")
-        if default_path.exists():
-            config_path = default_path
+        if DEFAULT_CONFIG_PATH.exists():
+            config_path = DEFAULT_CONFIG_PATH
         else:
             return cfg
 
