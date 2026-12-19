@@ -25,7 +25,7 @@ class RuleChange(NamedTuple):
         return self.after - self.before
 
 
-def _read(path: Path) -> tuple[Counter[tuple[str, str]], Provenance | None]:
+def _read(path: Path, *, check_status: bool) -> tuple[Counter[tuple[str, str]], Provenance | None]:
     try:
         report = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError) as exc:
@@ -53,6 +53,11 @@ def _read(path: Path) -> tuple[Counter[tuple[str, str]], Provenance | None]:
         reported = report["summary"].get(field)
         if type(reported) is not int or reported != totals[severity]:
             raise ReportError(f"{path}: summary.{field} must match the diagnostics count")
+    if check_status and "exit_code" in report["summary"]:
+        status = report["summary"]["exit_code"]
+        expected = 1 if totals["ERROR"] else (2 if totals["WARNING"] else 0)
+        if type(status) is not int or status != expected:
+            raise ReportError(f"{path}: summary.exit_code must be {expected} for these diagnostics")
     if "provenance" in report and not valid_provenance(report["provenance"]):
         raise ReportError(f"{path}: invalid or unsupported report provenance")
     return counts, report.get("provenance")
@@ -61,8 +66,8 @@ def _read(path: Path) -> tuple[Counter[tuple[str, str]], Provenance | None]:
 def compare_with_provenance(
     baseline: Path, candidate: Path, *, require_provenance: bool = False
 ) -> tuple[list[RuleChange], str | None]:
-    before, base_info = _read(baseline)
-    after, candidate_info = _read(candidate)
+    before, base_info = _read(baseline, check_status=require_provenance)
+    after, candidate_info = _read(candidate, check_status=require_provenance)
     note = None
     if base_info is None or candidate_info is None:
         missing = " and ".join(

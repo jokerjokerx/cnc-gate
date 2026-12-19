@@ -31,7 +31,7 @@ def main(executable: Path) -> None:
 
         preview = json.loads(run(0, "profile", "--dialect", "grbl", "--format", "json").stdout)
         assert preview["source"] == "builtin_example" and not source.exists()
-        source.write_text("(comment-only fixture)\r\n", encoding="utf-8")
+        source.write_bytes("(comment-only fixture)\r\n".encode("utf-8-sig"))
         for name, dialect in (("baseline", "grbl"), ("candidate", "grbl"), ("other", "fanuc")):
             report = f"{name}.json"
             run(0, "check", source.name, "--format", "json", "--dialect", dialect, "--out", report)

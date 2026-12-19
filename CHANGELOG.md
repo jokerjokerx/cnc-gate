@@ -11,10 +11,11 @@ These are source-branch changes, not features of the published v0.1.0 wheel.
 - New CLI JSON reports record the checker version, effective dialect, units and a fingerprint of the parsed profile. If two recorded contexts differ, `compare` exits **2** without emitting counts. By default, older reports without this block still work: the warning goes to stderr, not machine-readable stdout. The fingerprint does not identify the program or authenticate the report. ([#3](https://github.com/jokerjokerx/cnc-gate/pull/3))
 
 - `cncgate profile` previews the effective dialect, units, rule switches and fingerprint without a G-code file. It distinguishes explicit, current-directory and built-in example profiles without listing file paths or raw machine settings. ([#7](https://github.com/jokerjokerx/cnc-gate/pull/7))
-- For CI, `compare --require-provenance` requires metadata on both reports. Missing metadata exits **2** with empty stdout; matching metadata preserves count-based exit codes **0/1**. ([#8](https://github.com/jokerjokerx/cnc-gate/pull/8))
+- For CI, `compare --require-provenance` requires metadata on both reports. Missing metadata exits **2** with empty stdout; matching metadata preserves count-based exit codes **0/1**. Strict mode also rejects a contradictory recorded check exit code, if present. ([#8](https://github.com/jokerjokerx/cnc-gate/pull/8))
 
 ### Fixed
 
+- Static CLI inputs saved as UTF-8 with an initial byte-order mark no longer acquire an extra unparsed-token diagnostic on line one. Invalid UTF-8 still fails to decode.
 - `cncgate check --out` refuses to write a report over the selected profile or the working directory’s reserved `.cncgate.toml` path, including aliases of an existing profile. Use a separate report path; normal output and the analysis rules are unchanged. ([#1](https://github.com/jokerjokerx/cnc-gate/pull/1))
 
 - A clean text report now says “No diagnostics from the configured static checks.” JSON, SARIF and exit codes are unchanged. The English and Chinese quickstarts generate both example reports before comparing them and explain that `check` exit **1** can also mean an input/config/output failure. ([#9](https://github.com/jokerjokerx/cnc-gate/pull/9))

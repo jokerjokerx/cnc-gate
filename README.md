@@ -44,6 +44,8 @@ cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
 ```
 
+Program files may be UTF-8 with or without one leading byte-order mark (BOM); invalid UTF-8 still fails to decode.
+
 The second command writes a **SARIF** report and intentionally exits **1**. For `check`:
 - **0**: the configured static checks reported no diagnostics, not a safety certification.
 - **1**: at least one error was reported, **or** an input/config/output operation failed.
@@ -91,7 +93,10 @@ For CI that must compare **only reports with matching recorded settings**, run
 `cncgate compare baseline.json candidate.json --require-provenance --format json`. If either
 report lacks metadata, the command exits **2**, identifies the missing side on stderr, and
 writes nothing to stdout. Regenerate the affected reports with the same checker and profile.
-This validates recorded settings, not authorship, source identity, or machine safety.
+In this mode, if `summary.exit_code` is present it must also agree with the report’s own diagnostics
+(1 for errors, otherwise 2 for warnings, otherwise 0). A contradictory or non-integer value exits
+2; a missing exit-code field is not an error by itself. Default count-only comparisons are unchanged.
+These checks do not validate authorship, source identity, or machine safety.
 
 ## Configuration (`.cncgate.toml`)
 
