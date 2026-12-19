@@ -10,7 +10,7 @@ trap 'rm -r -- "$verify_dir"' EXIT
 
 verify_existing() {
   jq -e --arg tag "$tag" --arg wheel "$wheel" --arg sdist "$sdist" '
-    .tagName == $tag and .isDraft == false and .isPrerelease == false and
+    .tag_name == $tag and .draft == false and .prerelease == false and
     ([.assets[].name] | sort) == ([$wheel, $sdist, "SHA256SUMS"] | sort)
   ' "$verify_dir/release.json" >/dev/null
   gh release download "$tag" --dir "$verify_dir" \
@@ -24,14 +24,40 @@ verify_existing() {
 }
 
 get_existing() {
-  gh release view "$tag" --json tagName,isDraft,isPrerelease,assets >"$verify_dir/release.json"
+  local gh_status=0 http_status
+  gh api --include "repos/${GITHUB_REPOSITORY:?}/releases/tags/$tag" \
+    >"$verify_dir/response" || gh_status=$?
+  http_status="$(awk 'NR == 1 && $1 ~ /^HTTP\// {print $2}' "$verify_dir/response")"
+  case "$http_status" in
+    200)
+      [[ "$gh_status" == 0 ]] || return 1
+      awk 'body {print; next} /^[[:space:]]*$/ {body=1}' "$verify_dir/response" >"$verify_dir/release.json"
+      ;;
+    404)
+      return 4
+      ;;
+    *)
+      echo "Could not verify release $tag (HTTP ${http_status:-unavailable}). No write attempted." >&2
+      return 1
+      ;;
+  esac
 }
 
-if get_existing; then
-  verify_existing
-elif ! gh release create "$tag" "dist/$wheel" "dist/$sdist" dist/SHA256SUMS \
-       --verify-tag --title "CNC-Gate $tag" --notes-file RELEASE.md; then
-  # Handle a simultaneous manual publish without modifying it.
-  get_existing
-  verify_existing
-fi
+status=0
+get_existing || status=$?
+case "$status" in
+  0)
+    verify_existing
+    ;;
+  4)
+    if ! gh release create "$tag" "dist/$wheel" "dist/$sdist" dist/SHA256SUMS \
+         --verify-tag --title "CNC-Gate $tag" --notes-file RELEASE.md; then
+      # Handle a simultaneous manual publish without modifying it.
+      get_existing
+      verify_existing
+    fi
+    ;;
+  *)
+    exit "$status"
+    ;;
+esac
