@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/jokerjokerx/cnc-gate/compare/v0.2.0...main)
 
+### Fixed
+
+- A broken link at the working-directory configuration path now fails explicitly instead of silently using the built-in example profile.
+
 ## [0.2.0](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0)
 
 For archived reports from v0.1.0, the default comparison still works, with an unknown-provenance
