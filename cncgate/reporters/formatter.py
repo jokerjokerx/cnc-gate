@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 
 from cncgate import __version__
+from cncgate.reporters.provenance import Provenance
 from cncgate.rules.engine import Severity, ValidationResult
 
 
-def format_json(result: ValidationResult) -> str:
+def format_json(result: ValidationResult, *, provenance: Provenance | None = None) -> str:
     """Format ValidationResult as pretty-printed JSON."""
-    return json.dumps(result.to_dict(), indent=2, ensure_ascii=False)
+    report = result.to_dict()
+    if provenance is not None:
+        report["provenance"] = provenance
+    return json.dumps(report, indent=2, ensure_ascii=False)
 
 
 def format_sarif(result: ValidationResult, target_file: str = "program.nc") -> str:
