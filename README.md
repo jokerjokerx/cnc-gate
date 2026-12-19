@@ -56,14 +56,22 @@ cncgate compare baseline.json candidate.json
 cncgate compare baseline.json candidate.json --format json
 ```
 
-Use reports created by `check --format json` for the same program with the same profile, dialect and
-checker version. The JSON reports do not record this provenance, so the tool cannot verify it.
-`compare` reads the reports only. It lists changes in count per severity and rule
-ID, ignoring line shifts, diagnostic order and message text. For example,
-`ERROR ERR_UNKNOWN_GCODE: 0 -> 2 (+2)` means that rule reported two more errors. In CI, exit **0** means no rule count
-increased, **1** means at least one increased (even if others fell), and **2** means a report could
-not be read or its counts are inconsistent. An unchanged count can hide different findings: it
-does not mean the program passed or is safe to run.
+Compare two revisions of the same program. The command reads only the reports and groups changes
+by severity and rule ID, ignoring line shifts, diagnostic order and message text. For example,
+`ERROR ERR_UNKNOWN_GCODE: 0 -> 2 (+2)` means that rule reported two more errors.
+
+New CLI JSON reports include `provenance`: the declared checker version, effective dialect
+(including any CLI override), profile units, and a SHA-256 fingerprint of the parsed profile with
+defaults applied. Whitespace, TOML key order, comments and file location do not affect the
+fingerprint. This block contains no file paths or raw profile settings. It is not a signature,
+does not identify the program or the exact code revision, and is not proof of machine safety.
+
+- Exit **0**: no rule count increased. The same count can still hide different findings.
+- Exit **1**: at least one count increased, even if others fell.
+- Exit **2**: a report is invalid/unreadable, or the two recorded versions, dialects, units or
+  profile fingerprints differ. No counts are emitted. Recheck using the same settings.
+- An older report without provenance can still be compared. A note on stderr identifies which
+  report lacks provenance; stdout and the count-based exit codes remain unchanged.
 
 ## Configuration (`.cncgate.toml`)
 

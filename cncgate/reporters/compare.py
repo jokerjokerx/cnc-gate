@@ -7,6 +7,8 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
+from cncgate.reporters.provenance import Provenance, valid_provenance
+
 
 class ReportError(ValueError):
     """An input could not be read as a consistent CNC-Gate diagnostic report."""
@@ -23,7 +25,7 @@ class RuleChange(NamedTuple):
         return self.after - self.before
 
 
-def _counts(path: Path) -> Counter[tuple[str, str]]:
+def _read(path: Path) -> tuple[Counter[tuple[str, str]], Provenance | None]:
     try:
         report = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError) as exc:
@@ -51,16 +53,47 @@ def _counts(path: Path) -> Counter[tuple[str, str]]:
         reported = report["summary"].get(field)
         if type(reported) is not int or reported != totals[severity]:
             raise ReportError(f"{path}: summary.{field} must match the diagnostics count")
-    return counts
+    if "provenance" in report and not valid_provenance(report["provenance"]):
+        raise ReportError(f"{path}: invalid or unsupported report provenance")
+    return counts, report.get("provenance")
 
 
-def compare_reports(baseline: Path, candidate: Path) -> list[RuleChange]:
-    before, after = _counts(baseline), _counts(candidate)
-    return [
+def compare_with_provenance(baseline: Path, candidate: Path) -> tuple[list[RuleChange], str | None]:
+    before, base_info = _read(baseline)
+    after, candidate_info = _read(candidate)
+    note = None
+    if base_info is None or candidate_info is None:
+        missing = " and ".join(
+            name
+            for name, info in (("baseline", base_info), ("candidate", candidate_info))
+            if info is None
+        )
+        note = f"Provenance unknown for {missing}; comparing rule counts only."
+    else:
+        differences = [
+            (
+                key
+                if key == "config_sha256"
+                else f"{key} ({base_info[key]} vs {candidate_info[key]})"
+            )
+            for key in ("checker_version", "dialect", "units", "config_sha256")
+            if base_info[key] != candidate_info[key]
+        ]
+        if differences:
+            raise ReportError(
+                f"Report provenance differs: {', '.join(differences)}. No comparison made."
+            )
+    changes = [
         RuleChange(severity, rule, before[severity, rule], after[severity, rule])
         for severity, rule in sorted(before.keys() | after.keys())
         if before[severity, rule] != after[severity, rule]
     ]
+    return changes, note
+
+
+def compare_reports(baseline: Path, candidate: Path) -> list[RuleChange]:
+    """Compare counts (use compare_with_provenance to also surface legacy-report notes)."""
+    return compare_with_provenance(baseline, candidate)[0]
 
 
 def format_changes(changes: list[RuleChange], output_format: str) -> str:
