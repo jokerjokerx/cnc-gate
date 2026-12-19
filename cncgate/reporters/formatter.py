@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 from cncgate import __version__
 from cncgate.reporters.provenance import Provenance
@@ -14,6 +15,26 @@ def format_json(result: ValidationResult, *, provenance: Provenance | None = Non
     report = result.to_dict()
     if provenance is not None:
         report["provenance"] = provenance
+    return json.dumps(report, indent=2, ensure_ascii=False)
+
+
+def format_counts_json(result: ValidationResult, *, provenance: Provenance) -> str:
+    """Write only the data needed for strict comparison, in a stable order."""
+    counts = Counter((d.severity.value, d.rule_id) for d in result.diagnostics)
+    report = {
+        "summary": {
+            "errors": result.error_count,
+            "warnings": result.warning_count,
+            "exit_code": result.exit_code,
+        },
+        # Keep one minimal entry per finding for compatibility with saved-report readers.
+        "diagnostics": [
+            {"severity": severity, "rule_id": rule_id}
+            for (severity, rule_id), count in sorted(counts.items())
+            for _ in range(count)
+        ],
+        "provenance": provenance,
+    }
     return json.dumps(report, indent=2, ensure_ascii=False)
 
 
