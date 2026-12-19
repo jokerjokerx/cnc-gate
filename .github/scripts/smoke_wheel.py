@@ -95,6 +95,23 @@ def main(executable: Path) -> None:
             assert not (work / "should-not-exist.json").exists()
             link.unlink()
 
+        archive = work / "previous report.json"
+        old_report = b"previous report must remain on failure"
+        archive.write_bytes(old_report)
+        if sys.platform == "win32":
+            # A Windows reader that is still open denies a file replacement.
+            with archive.open("rb") as held:
+                blocked_write = run(
+                    1, "check", source.name, "--format", "json", "--out", archive.name
+                )
+                assert (
+                    "Error writing output file:" in blocked_write.stderr
+                    and not blocked_write.stdout
+                )
+                assert held.read() == old_report and archive.read_bytes() == old_report
+        run(0, "check", source.name, "--format", "json", "--out", archive.name)
+        assert json.loads(archive.read_bytes())["summary"]["exit_code"] == 0
+
         source.unlink()  # comparing must require only the archived reports
         args = ["compare", "baseline.json"]
         matched = run(0, *args, "candidate.json", "--format", "json")
