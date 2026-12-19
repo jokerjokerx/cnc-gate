@@ -75,18 +75,20 @@ def load_config_with_source(
     cfg = GateConfig()
     source: ProfileSource = "explicit"
     if config_path is None:
-        if DEFAULT_CONFIG_PATH.exists():
-            config_path = DEFAULT_CONFIG_PATH
-            source = "working_directory"
-        else:
+        # Probe the directory entry itself: a dangling link is not an absent profile.
+        try:
+            DEFAULT_CONFIG_PATH.lstat()
+        except FileNotFoundError:
             return cfg, "builtin_example"
+        config_path = DEFAULT_CONFIG_PATH
+        source = "working_directory"
 
     path = Path(config_path)
-    if not path.exists():
-        raise FileNotFoundError(f"Config file not found: {path}")
-
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Config file not found: {path}") from exc
 
     for section in ("machine", "limits", "tools", "rules", "work_offsets", "reference"):
         if section in data and not isinstance(data[section], dict):
