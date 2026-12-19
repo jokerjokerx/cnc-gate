@@ -12,7 +12,6 @@ def main(executable: Path) -> None:
         work = Path(base) / "离线 报告"
         work.mkdir()
         source = work / "测试 文件.nc"
-        source.write_text("(comment-only fixture)\r\n", encoding="utf-8")
 
         def run(expected: int, *args: str) -> subprocess.CompletedProcess:
             result = subprocess.run(
@@ -30,12 +29,17 @@ def main(executable: Path) -> None:
                 )
             return result
 
+        preview = json.loads(run(0, "profile", "--dialect", "grbl", "--format", "json").stdout)
+        assert preview["source"] == "builtin_example" and not source.exists()
+        source.write_text("(comment-only fixture)\r\n", encoding="utf-8")
         for name, dialect in (("baseline", "grbl"), ("candidate", "grbl"), ("other", "fanuc")):
             report = f"{name}.json"
             run(0, "check", source.name, "--format", "json", "--dialect", dialect, "--out", report)
             data = json.loads((work / report).read_bytes())
             assert data["summary"]["errors"] == data["summary"]["warnings"] == 0
             assert data["provenance"]["dialect"] == dialect
+            if name == "baseline":
+                assert data["provenance"] == preview["provenance"]
 
         source.unlink()  # comparing must require only the archived reports
         args = ["compare", "baseline.json"]

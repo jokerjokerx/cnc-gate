@@ -9,7 +9,7 @@ from dataclasses import asdict
 from typing import TypedDict
 
 from cncgate import __version__
-from cncgate.config import GateConfig
+from cncgate.config import GateConfig, ProfileSource
 
 
 class Provenance(TypedDict):
@@ -48,4 +48,38 @@ def valid_provenance(data: object) -> bool:
         data.get("units") in ("mm", "inch")
         and isinstance(digest, str)
         and re.fullmatch(r"[0-9a-f]{64}", digest) is not None
+    )
+
+
+def format_profile(
+    config: GateConfig, dialect: str | None, source: ProfileSource, output: str
+) -> str:
+    """A deliberately small public view: never serialize the entire profile or its filename."""
+    info = make_provenance(config, dialect)
+    rules = {
+        "require_coolant_on_cut": config.rules.require_coolant_on_cut,
+        "strict_cutter_comp": config.rules.strict_cutter_comp,
+    }
+    note = (
+        "Built-in example defaults only; no config file was loaded."
+        if source == "builtin_example"
+        else "Unspecified settings inherit the built-in example defaults."
+    )
+    if output == "json":
+        return json.dumps(
+            {"source": source, "provenance": info, "rules": rules, "note": note}, indent=2
+        )
+    labels = {
+        "explicit": "explicit (--config)",
+        "working_directory": "working directory (.cncgate.toml)",
+        "builtin_example": "built-in example",
+    }
+    return "\n".join(
+        [
+            f"Profile source: {labels[source]}",
+            note,
+            f"Checker: {info['checker_version']} | Dialect: {info['dialect']} | Units: {info['units']}",
+            *(f"Rule {key}: {'on' if enabled else 'off'}" for key, enabled in rules.items()),
+            f"Config SHA-256: {info['config_sha256']}",
+        ]
     )

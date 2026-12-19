@@ -75,6 +75,22 @@ does not identify the program or the exact code revision, and is not proof of ma
 
 ## Configuration (`.cncgate.toml`)
 
+On the current source branch, preview the exact profile a `check` would use without loading a
+program or connecting to any machine:
+
+```bash
+cncgate profile
+cncgate profile --config example.toml --dialect grbl --format json
+```
+
+The source is `explicit` for `--config`, `working_directory` for an automatically loaded
+`.cncgate.toml` in the current directory, or `builtin_example` if neither is present. An explicit
+missing/invalid file fails with exit **2** rather than falling back; success exits **0**.
+The preview reports the effective dialect and units, rule switches, and the same `provenance`
+block as a JSON check report. It omits paths and raw machine values. A partial profile inherits
+example defaults; this inspection does not verify settings against a real machine.
+
+
 ```toml
 [machine]
 dialect = "fanuc" # fanuc | siemens840d | haas | linuxcnc | grbl
