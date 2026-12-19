@@ -25,9 +25,19 @@ class RuleChange(NamedTuple):
         return self.after - self.before
 
 
+def _unique_object(entries: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous member names instead of relying on last-value wins."""
+    result: dict[str, object] = {}
+    for key, value in entries:
+        if key in result:
+            raise ReportError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _read(path: Path, *, check_status: bool) -> tuple[Counter[tuple[str, str]], Provenance | None]:
     try:
-        report = json.loads(path.read_text(encoding="utf-8-sig"))
+        report = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_object)
     except (OSError, ValueError, RecursionError) as exc:
         raise ReportError(f"{path}: cannot read report: {exc}") from exc
     if not isinstance(report, dict) or not isinstance(report.get("summary"), dict):

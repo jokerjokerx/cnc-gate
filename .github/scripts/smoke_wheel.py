@@ -119,6 +119,12 @@ def main(executable: Path) -> None:
         assert not matched.stderr
         mismatch = run(2, *args, "other.json", "--format", "json")
         assert not mismatch.stdout and "dialect" in mismatch.stderr
+        report = (work / "candidate.json").read_text(encoding="utf-8")
+        assert report.count('"exit_code": 0') == 1
+        repeated = report.replace('"exit_code": 0', '"exit_code": 1, "exit_code": 0')
+        (work / "ambiguous.json").write_text(repeated, encoding="utf-8")
+        rejected = run(2, *args, "ambiguous.json", "--require-provenance", "--format", "json")
+        assert "duplicate JSON object key" in rejected.stderr and not rejected.stdout
         print("Wheel smoke passed: 3 offline reports; comparison exit codes 0 and 2.")
 
 
