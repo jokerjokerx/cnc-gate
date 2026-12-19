@@ -56,10 +56,11 @@ not tell you whether a report was generated. SARIF is for code-scanning integrat
 
 ### Compare two saved JSON reports
 
-**Five-minute walkthrough (unreleased source features).** The published v0.1.0 wheel only has
-`check`; it does not include `profile` or `compare`. Install the cloned `main` source with
-`python -m pip install .` as above, then run these four commands from the repository root. They preview the profile, save two actual CNC-Gate JSON reports under the
-ignored `build/` directory, and compare them. No source files are changed.
+**Five-minute walkthrough (requires CNC-Gate 0.2.0 or newer).** The original v0.1.0 wheel does
+not include `profile` or `compare`. Install from the cloned source with `python -m pip install .`
+as above, or use the [v0.2.0 release wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0).
+Run these four commands from the repository root to use the bundled fixtures. They save both
+reports under the ignored `build/` directory and do not change either source file.
 
 ```bash
 cncgate profile
@@ -100,7 +101,7 @@ These checks do not validate authorship, source identity, or machine safety.
 
 ## Configuration (`.cncgate.toml`)
 
-On the current source branch, preview the exact profile a `check` would use without loading a
+With CNC-Gate 0.2.0 or newer, preview the exact profile a `check` would use without loading a
 program or connecting to any machine:
 
 ```bash
