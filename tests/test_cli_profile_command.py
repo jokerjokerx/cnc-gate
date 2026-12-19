@@ -89,3 +89,44 @@ def test_invalid_discovered_profile_is_not_an_example(tmp_path, monkeypatch, cap
     assert main(["profile", "--format", "json"]) == 2
     result = capsys.readouterr()
     assert not result.out and "Cannot read" in result.err
+
+
+def test_config_link_does_not_silently_fall_back_when_target_disappears(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    local = tmp_path / ".cncgate.toml"
+    target = tmp_path / "检查条件.toml"
+    target.write_text('[machine]\ndialect="linuxcnc"', encoding="utf-8")
+    try:
+        local.symlink_to(target.name)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symbolic links are not available for this test: {exc}")
+    assert main(["profile", "--format", "json"]) == 0
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["source"] == "working_directory"
+    assert preview["provenance"]["dialect"] == "linuxcnc"
+
+    source = tmp_path / "comment.nc"
+    source.write_text("(inert fixture)", encoding="utf-8")
+    report_path = tmp_path / "report.json"
+    args = ["check", str(source), "--format", "json", "--out", str(report_path)]
+    assert main(args) == 0
+    saved = report_path.read_bytes()
+    assert json.loads(saved)["provenance"] == preview["provenance"]
+    target.unlink()
+
+    assert main(["profile", "--format", "json"]) == 2
+    result = capsys.readouterr()
+    assert not result.out and "Config file not found" in result.err
+    assert "检查条件" not in result.err and str(tmp_path) not in result.err
+    assert main(args) == 1
+    result = capsys.readouterr()
+    assert not result.out and "Config file not found" in result.err
+    assert report_path.read_bytes() == saved
+    assert main(["check", str(source), "--format", "json", "--out", "new.json"]) == 1
+    assert not (tmp_path / "new.json").exists()
+
+    local.unlink()
+    assert main(["profile", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["source"] == "builtin_example"

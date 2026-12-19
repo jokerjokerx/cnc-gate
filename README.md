@@ -110,8 +110,11 @@ cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
 The source is `explicit` for `--config`, `working_directory` for an automatically loaded
-`.cncgate.toml` in the current directory, or `builtin_example` if neither is present. An explicit
-missing/invalid file fails with exit **2** rather than falling back; success exits **0**.
+`.cncgate.toml` in the current directory, or `builtin_example` if neither is present. A missing explicit
+file or invalid profile never falls back to the example. The current source branch also rejects a
+broken configuration link instead of falling back (this fix is not in the v0.2.0 wheel).
+In these cases `profile` exits **2**, and `check` exits **1** without producing a new report.
+A successful preview exits **0**.
 The preview reports the effective dialect and units, rule switches, and the same `provenance`
 block as a JSON check report. It omits paths and raw machine values. A partial profile inherits
 example defaults; this inspection does not verify settings against a real machine.

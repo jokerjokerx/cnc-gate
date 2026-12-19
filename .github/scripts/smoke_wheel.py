@@ -41,6 +41,21 @@ def main(executable: Path) -> None:
             if name == "baseline":
                 assert data["provenance"] == preview["provenance"]
 
+        link = work / ".cncgate.toml"
+        try:
+            link.symlink_to("missing local profile.toml")
+        except (OSError, NotImplementedError):
+            print("Symlink privilege not available; skipping the dangling-profile smoke check.")
+        else:
+            blocked = run(2, "profile", "--format", "json")
+            assert "Config file not found" in blocked.stderr and not blocked.stdout
+            denied = run(
+                1, "check", source.name, "--format", "json", "--out", "should-not-exist.json"
+            )
+            assert "Config file not found" in denied.stderr and not denied.stdout
+            assert not (work / "should-not-exist.json").exists()
+            link.unlink()
+
         source.unlink()  # comparing must require only the archived reports
         args = ["compare", "baseline.json"]
         matched = run(0, *args, "candidate.json", "--format", "json")
