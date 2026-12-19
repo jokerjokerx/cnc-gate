@@ -1,0 +1,285 @@
+name: Finalize existing CNC-Gate v0.2.0 draft once
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [.github/workflows/finalize-v020.yml]
+  push:
+    branches: [main]
+    paths: [.github/workflows/finalize-v020.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnc-gate-finalize-v020
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'jokerjokerx/cnc-gate' && github.repository_owner == 'jokerjokerx'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 406abb39930c364af87c695929d71841bbef8d41
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Build and verify exactly v0.2.0 offline artifacts
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 406abb39930c364af87c695929d71841bbef8d41
+          test "$(git rev-parse HEAD^{tree})" = 28a4a3a54011dd043f336ffb6adff321634ae739
+          python -c 'import cncgate,tomllib; from pathlib import Path; assert cncgate.__version__ == tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"] == "0.2.0"'
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct HEAD)"
+          stage="$RUNNER_TEMP/cnc-v020"
+          python -m pip install 'build==1.6.1' 'setuptools==84.2.1' 'wheel==0.48.0' 'twine==7.0.0'
+          python -m build --no-isolation --outdir "$stage"
+          python - "$stage" <<'PY'
+          import gzip
+          import os
+          import sys
+          import tarfile
+          from pathlib import Path
+
+          stage = Path(sys.argv[1])
+          sdist = stage / "cnc_gate-0.2.0.tar.gz"
+          fixed = stage / "normalized.tmp"
+          epoch = int(os.environ["SOURCE_DATE_EPOCH"])
+          with tarfile.open(sdist, "r:gz") as original, fixed.open("wb") as dest, \
+                  gzip.GzipFile(filename="", mode="wb", fileobj=dest, mtime=epoch) as packed, \
+                  tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as clean:
+              for entry in original:
+                  assert entry.isdir() or entry.isfile()
+                  payload = original.extractfile(entry) if entry.isfile() else None
+                  entry.uid = entry.gid = 0
+                  entry.uname = entry.gname = ""
+                  entry.mtime, entry.pax_headers = epoch, {}
+                  clean.addfile(entry, payload)
+          fixed.replace(sdist)
+          PY
+          python -m twine check --strict "$stage"/*.whl "$stage"/*.tar.gz
+          mkdir "$RUNNER_TEMP/cnc-v020-smoke"
+          cp .github/scripts/smoke_wheel.py "$RUNNER_TEMP/cnc-v020-smoke/"
+          cd "$RUNNER_TEMP/cnc-v020-smoke"
+          for kind in wheel sdist; do
+            python -m venv "$kind" --system-site-packages
+            if [ "$kind" = wheel ]; then
+              package="$stage/cnc_gate-0.2.0-py3-none-any.whl"
+            else
+              package="$stage/cnc_gate-0.2.0.tar.gz"
+            fi
+            "$kind/bin/python" -m pip install --no-index --no-deps --no-build-isolation "$package"
+            test "$("$kind/bin/cncgate" --version)" = 'cncgate 0.2.0'
+            "$kind/bin/python" -I smoke_wheel.py "$kind/bin/cncgate"
+          done
+          cd "$stage"
+          sha256sum cnc_gate-0.2.0-py3-none-any.whl cnc_gate-0.2.0.tar.gz > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          diff -u <(printf '%s\n' SHA256SUMS cnc_gate-0.2.0-py3-none-any.whl cnc_gate-0.2.0.tar.gz) <(LC_ALL=C ls -A)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'jokerjokerx' && github.triggering_actor == 'jokerjokerx' && github.event.before == '406abb39930c364af87c695929d71841bbef8d41' && contains(github.event.head_commit.message, '[cnc-gate-release-v0.2.0]')
+        with:
+          name: cnc-v020-checked-assets
+          path: ${{ runner.temp }}/cnc-v020/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'jokerjokerx/cnc-gate' && github.repository_owner == 'jokerjokerx' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.actor == 'jokerjokerx' && github.triggering_actor == 'jokerjokerx' &&
+      github.event.before == '406abb39930c364af87c695929d71841bbef8d41' && contains(github.event.head_commit.message, '[cnc-gate-release-v0.2.0]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: cnc-v020-checked-assets
+          path: ${{ runner.temp }}/cnc-v020-publish
+      - name: Verify and publish only the matching existing draft
+        shell: bash
+        env:
+          RELEASE_TOKEN: ${{ github.token }}
+          ASSET_DIRECTORY: ${{ runner.temp }}/cnc-v020-publish
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          REPO = "jokerjokerx/cnc-gate"
+          TARGET = "406abb39930c364af87c695929d71841bbef8d41"
+          SLUG = "untagged-14570ff85edf73f5007f"
+          TAG = "v0.2.0"
+          TITLE = "CNC-Gate v0.2.0"
+          DRAFT_ID = 488865493
+          AUTHOR = {"id": 197356570, "login": "jokerjokerx"}
+          BASE = f"https://api.github.com/repos/{REPO}"
+          SITE = f"https://github.com/{REPO}/releases"
+          TOKEN = os.environ["RELEASE_TOKEN"]
+          WHEEL = "cnc_gate-0.2.0-py3-none-any.whl"
+          SDIST = "cnc_gate-0.2.0.tar.gz"
+          MANIFEST = "SHA256SUMS"
+          REF_ENDPOINT = f"/git/ref/tags/{TAG}"
+
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+
+          OPENER = urllib.request.build_opener(NoRedirect())
+
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+
+          def api(path, *, method="GET", fields=None, blob=None, not_found_ok=False):
+              endpoint = BASE + path
+              headers = {
+                  "Authorization": f"Bearer {TOKEN}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              }
+              data = None
+              if fields is not None:
+                  data = json.dumps(fields).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+              if blob is not None:
+                  rid, name, data = blob
+                  endpoint = (
+                      f"https://uploads.github.com/repos/{REPO}/releases/{rid}/assets?"
+                      + urllib.parse.urlencode({"name": name})
+                  )
+                  headers["Content-Type"] = "application/octet-stream"
+              request = urllib.request.Request(endpoint, data=data, headers=headers, method=method)
+              try:
+                  with OPENER.open(request, timeout=40) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 404 and not_found_ok and method == "GET":
+                      return None
+                  raise SystemExit(f"GitHub {method} {path}: HTTP {exc.code}") from None
+
+
+          def local_assets():
+              root = Path(os.environ["ASSET_DIRECTORY"])
+              paths = {p.name: p for p in root.iterdir()}
+              require(set(paths) == {WHEEL, SDIST, MANIFEST}, "Unexpected build asset names.")
+              require(all(p.is_file() and not p.is_symlink() for p in paths.values()), "Invalid build asset types.")
+              data = {name: p.read_bytes() for name, p in paths.items()}
+              manifest = "".join(f"{hashlib.sha256(data[name]).hexdigest()}  {name}\n" for name in (WHEEL, SDIST))
+              require(data[MANIFEST] == manifest.encode("ascii"), "Build checksum manifest mismatch.")
+              return data
+
+
+          def exact_tag(*, not_found_ok=False):
+              ref = api(REF_ENDPOINT, not_found_ok=not_found_ok)
+              if ref is None:
+                  return False
+              require(ref["ref"] == f"refs/tags/{TAG}" and ref["object"]["type"] == "commit"
+                      and ref["object"]["sha"] == TARGET, "The release tag already exists at a different object.")
+              return True
+
+
+          def existing_assets(release, hashes, *, complete):
+              names = set()
+              for item in release["assets"]:
+                  name = item["name"]
+                  require(name in hashes and name not in names, "Existing draft/release contains an unexpected asset.")
+                  require((item.get("digest"), item["size"]) == hashes[name] and item.get("state") == "uploaded",
+                          f"Existing asset {name} has an unexpected digest, size or upload state; not overwriting.")
+                  names.add(name)
+              if complete:
+                  require(names == set(hashes), "Not all three verified assets are present.")
+              return names
+
+
+          def check_draft(release, *, body=None):
+              require(
+                  release["draft"] is True and release["prerelease"] is False
+                  and release["name"] == TITLE and release["tag_name"] == TAG
+                  and release["target_commitish"] == TARGET
+                  and release["html_url"] == f"{SITE}/tag/{SLUG}"
+                  and all(release["author"].get(k) == v for k, v in AUTHOR.items())
+                  and release["id"] == DRAFT_ID,
+                  "The expected draft was not recognized; no publication performed.",
+              )
+              require(isinstance(release["body"], str) and release["body"].strip(), "The existing draft notes are empty.")
+              if body is not None:
+                  require(release["body"] == body, "Draft notes changed during verification; no publication performed.")
+
+
+          def check_public(release, hashes):
+              require(release["id"] == DRAFT_ID and release["tag_name"] == TAG and release["name"] == TITLE
+                      and release["draft"] is False and release["prerelease"] is False
+                      and release["html_url"] == f"{SITE}/tag/{TAG}", "Unexpected public Release state.")
+              exact_tag()
+              existing_assets(release, hashes, complete=True)
+
+
+          def finalize():
+              require(os.environ.get("GITHUB_REPOSITORY") == REPO
+                      and os.environ.get("GITHUB_REPOSITORY_OWNER") == "jokerjokerx"
+                      and os.environ.get("GITHUB_ACTOR") == "jokerjokerx"
+                      and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "jokerjokerx"
+                      and os.environ.get("GITHUB_EVENT_NAME") == "push"
+                      and os.environ.get("GITHUB_REF") == "refs/heads/main", "Unexpected execution context.")
+              event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
+              require(event["before"] == TARGET and event["after"] == os.environ["GITHUB_SHA"]
+                      and event["repository"]["id"] == 1501449238
+                      and event["sender"]["id"] == AUTHOR["id"] and event["sender"]["login"] == AUTHOR["login"],
+                      "Not the authorized one-time main update.")
+              require("[cnc-gate-release-v0.2.0]" in event["head_commit"]["message"].split("\n", 1)[0],
+                      "The authorized release marker is missing from the merge subject.")
+              data = local_assets()
+              hashes = {name: (f"sha256:{hashlib.sha256(raw).hexdigest()}", len(raw)) for name, raw in data.items()}
+              published = api(f"/releases/tags/{TAG}", not_found_ok=True)
+              if published is not None:
+                  check_public(published, hashes)
+                  print(f"{SITE}/tag/{TAG} already verified; no writes.")
+                  return
+              path = f"/releases/{DRAFT_ID}"
+              draft = api(path)
+              check_draft(draft)
+              tagged = exact_tag(not_found_ok=True)
+              body = draft["body"]
+              rid = DRAFT_ID
+              uploaded = existing_assets(draft, hashes, complete=False)
+              for name in (WHEEL, SDIST, MANIFEST):
+                  if name not in uploaded:
+                      remote = api(path + "/assets", method="POST", blob=(rid, name, data[name]))
+                      existing_assets({"assets": [remote]}, hashes, complete=False)
+              current = api(path)
+              check_draft(current, body=body)
+              existing_assets(current, hashes, complete=True)
+              if not tagged and not exact_tag(not_found_ok=True):
+                  api("/git/refs", method="POST", fields={"ref": f"refs/tags/{TAG}", "sha": TARGET})
+              exact_tag()
+              # No body, title, or prerelease field is sent: preserve the draft notes verbatim.
+              result = api(path, method="PATCH", fields={
+                  "draft": False,
+                  "tag_name": TAG,
+                  "target_commitish": TARGET,
+              })
+              check_public(result, hashes)
+              require(result["id"] == rid and result["body"] == body, "Published result did not preserve the draft identity and notes.")
+              print(f"{SITE}/tag/{TAG}")
+
+
+          finalize()
+          PY
