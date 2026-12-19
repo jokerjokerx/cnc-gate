@@ -86,7 +86,7 @@ program or connecting to any machine:
 
 ```bash
 cncgate profile
-cncgate profile --config example.toml --dialect grbl --format json
+cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
 The source is `explicit` for `--config`, `working_directory` for an automatically loaded
