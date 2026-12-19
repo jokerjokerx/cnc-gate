@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from pathlib import Path
 
 from cncgate import __version__
-from cncgate.config import DEFAULT_CONFIG_PATH, load_config
+from cncgate.config import DEFAULT_CONFIG_PATH, load_config, load_config_with_source
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 from cncgate.reporters.compare import ReportError, compare_with_provenance, format_changes
 from cncgate.reporters.formatter import format_json, format_sarif, format_text
-from cncgate.reporters.provenance import make_provenance
+from cncgate.reporters.provenance import format_profile, make_provenance
 from cncgate.rules.engine import validate_gcode
 
 
@@ -50,6 +51,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Report path (cannot be the input, --config, or the default .cncgate.toml)",
     )
 
+    profile_p = subparsers.add_parser(
+        "profile", help="Inspect the effective static checker profile without a program"
+    )
+    profile_p.add_argument(
+        "--config", help="Explicit TOML profile (takes precedence over the current directory)"
+    )
+    profile_p.add_argument(
+        "--dialect", choices=SUPPORTED_DIALECTS, help="Override the profile dialect"
+    )
+    profile_p.add_argument("--format", choices=("text", "json"), default="text")
+
     compare_p = subparsers.add_parser(
         "compare",
         help="Compare rule counts in two saved JSON reports",
@@ -67,6 +79,23 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "profile":
+        try:
+            cfg, source = load_config_with_source(args.config)
+        except FileNotFoundError:
+            message = "Config file not found."
+        except (OSError, UnicodeDecodeError):
+            message = "Cannot read the config as a UTF-8 TOML file."
+        except tomllib.TOMLDecodeError:
+            message = "Invalid TOML syntax in the config file."
+        except ValueError:
+            message = "Invalid config settings; check field types and allowed values."
+        else:
+            print(format_profile(cfg, args.dialect, source, args.format))
+            return 0
+        print(f"Error: {message}", file=sys.stderr)
+        return 2
 
     if args.command == "compare":
         try:
