@@ -159,6 +159,15 @@ def test_mcp_tools():
     assert len(fix["suggestions"]) >= 1
 
 
+def test_clean_text_report_only_describes_the_configured_static_checks(tmp_path, capsys):
+    path = tmp_path / "fixture.nc"
+    path.write_text("(comment only)\n", encoding="utf-8")
+    assert cli_main(["check", str(path)]) == 0
+    report = capsys.readouterr().out
+    assert report.splitlines()[-1] == "No diagnostics from the configured static checks."
+    assert "Errors: 0 | Warnings: 0" in report
+
+
 def test_cli_check_examples(tmp_path: Path):
     safe_file = Path("examples/safe_part.nc")
     out_file = tmp_path / "out.json"
