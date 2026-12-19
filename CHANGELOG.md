@@ -2,6 +2,10 @@
 
 ## [Unreleased](https://github.com/jokerjokerx/cnc-gate/compare/v0.2.0...main)
 
+### Added
+
+- `check --format json --counts-only` exports minimal diagnostic counts and provenance for sharing or comparison without source lines, paths, or modeled coordinates. Full JSON and SARIF are unchanged.
+
 ### Fixed
 
 - A broken link at the working-directory configuration path now fails explicitly instead of silently using the built-in example profile.
