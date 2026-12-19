@@ -55,8 +55,9 @@ The second command writes a **SARIF** report and intentionally exits **1**. For 
 - **1**: at least one error was reported, **or** an input/config/output operation failed.
 - **2**: the report contains warnings only. Invalid command-line arguments can also exit 2 without a report.
 
-In CI, preserve stderr and inspect the report produced by **this run**; an exit code alone does
-not tell you whether a report was generated. SARIF is for code-scanning integrations, not `compare`.
+In CI, preserve stderr and [verify the report from this run before comparing](docs/ci-report-comparison.md);
+an exit code alone does not tell you whether a report was generated. SARIF is for code-scanning
+integrations, not `compare`.
 
 ### Compare two saved JSON reports
 
