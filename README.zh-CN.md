@@ -34,7 +34,7 @@ cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
 ```
 
-程序文件使用 UTF-8，文件开头可以带一个 BOM；非法 UTF-8 字节仍会导致读取失败。
+程序文件使用 UTF-8，文件开头可以带一个 BOM；非法 UTF-8 字节仍会导致读取失败。 当前源码在终端编码无法表示某个字符时会使用转义：JSON 和 SARIF 解析后内容不变，纯文本用转义显示不能表示的字符；`--out` 仍写 UTF‑8。
 
 第二条会写出用于代码扫描平台的 SARIF 报告，并按预期退出 **1**。对 `check` 而言，**0** 表示当前配置的静态检查没有诊断，不是安全认证；**1** 既可能是报告有错误，也可能是输入、配置或写出失败；**2** 可能是报告里只有警告，也可能是命令参数无效、没有生成报告。CI 应保留标准错误并查看**本次运行**生成的报告，不能仅凭退出码判断。SARIF 不能当作 `compare` 的输入。
 
