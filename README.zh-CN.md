@@ -34,6 +34,8 @@ cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
 ```
 
+程序文件使用 UTF-8，文件开头可以带一个 BOM；非法 UTF-8 字节仍会导致读取失败。
+
 第二条会写出用于代码扫描平台的 SARIF 报告，并按预期退出 **1**。对 `check` 而言，**0** 表示当前配置的静态检查没有诊断，不是安全认证；**1** 既可能是报告有错误，也可能是输入、配置或写出失败；**2** 可能是报告里只有警告，也可能是命令参数无效、没有生成报告。CI 应保留标准错误并查看**本次运行**生成的报告，不能仅凭退出码判断。SARIF 不能当作 `compare` 的输入。
 
 若需 MCP，可另行启动：
@@ -69,7 +71,7 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 
 若 CI **只接受双方都有且一致的检查条件**，运行
 `cncgate compare baseline.json candidate.json --require-provenance --format json`。
-任一方缺少来源时退出 **2**，不输出差值，并在标准错误指明是基线还是候选报告缺失；用相同版本和配置重新生成对应报告即可。此选项仅核对报告声明的条件，不证明报告真伪、程序身份或上机安全。
+任一方缺少来源时退出 **2**，不输出差值，并在标准错误指明是基线还是候选报告缺失；用相同版本和配置重新生成对应报告即可。严格模式下，如报告带 `summary.exit_code`，它还必须是与诊断一致的整数（有错误为 1，否则仅警告为 2，无诊断为 0）；值矛盾或类型错误同样退出 2。缺少该字段本身不是错误。默认的计数比较不变。这些核对不证明报告真伪、程序身份或上机安全。
 
 ### 不提供程序，先核对配置
 
