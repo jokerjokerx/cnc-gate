@@ -49,7 +49,7 @@ MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fi
 
 ### 比较修改前后的两份报告
 
-**五分钟走通报告流程（尚未发版的源码功能）。** 已发布的 v0.1.0 wheel 只有 `check`，不含 `profile`、`compare`。请按上面步骤从克隆的 `main` 源码运行 `python -m pip install .`，再在仓库根目录执行四条命令：预览配置，在 Git 忽略的 `build/` 下生成两份实际 JSON 报告，再作比较。不会修改输入文件。
+**五分钟走通报告流程（需 0.2.0 或更新版本）。** 原版 v0.1.0 不包含 `profile`、`compare`。按上面步骤从源码安装，或安装 [v0.2.0 的 wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0)。在仓库根目录执行以下命令，预览配置并在 Git 忽略的 `build/` 下生成、比较两份 JSON 报告。不会修改输入文件。
 
 ```bash
 cncgate profile
@@ -75,7 +75,7 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 
 ### 不提供程序，先核对配置
 
-当前源码分支可运行：
+0.2.0 或更新版本可运行：
 
 ```bash
 cncgate profile

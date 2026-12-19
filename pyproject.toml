@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cnc-gate"
-version = "0.1.0"
+version = "0.2.0"
 description = "Headless CLI static safety, cutter compensation, and travel-limit validator for CNC G-code with built-in MCP Server"
 readme = "README.md"
 license = "MIT"

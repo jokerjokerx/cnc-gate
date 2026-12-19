@@ -1,9 +1,13 @@
-**A G-code linter for the terminal, CI and MCP clients.** The core runs locally on Python 3.11+ without third-party runtime dependencies.
+## CNC-Gate v0.2.0
 
-[Try the arc example](https://github.com/jokerjokerx/cnc-gate#reproduce-a-10-mm-overtravel) · [简体中文](https://github.com/jokerjokerx/cnc-gate/blob/main/README.zh-CN.md)
+Compare saved offline G-code reports in CI and preview the profile before checking anything.
 
-- Inspect arc extrema, spindle and feed state, work offsets and selected drilling cycles.
-- Export diagnostics as JSON or SARIF, or install the optional MCP extra.
-- Download the wheel for installation or the source archive for examples and tests. Check file hashes against SHA256SUMS.
+- `cncgate profile` shows the effective dialect, units, rule switches and configuration source without a G-code file.
+- `cncgate compare before.json after.json` shows changes in diagnostic counts per severity and rule. Use `--require-provenance` to require matching recorded checker settings and reject contradictory recorded statuses.
+- `check --out` protects the input and configuration from accidental replacement and accepts UTF-8 files with a leading byte-order mark.
 
-Static analysis only. Verify every path on the target controller and in independent simulation. Never run test fixtures on equipment.
+**Compatibility:** Python 3.11+; no third-party runtime dependencies for the CLI. Saved v0.1.0 reports still compare by default, with a note on stderr about missing provenance. For strict comparisons, regenerate both reports using the same checker version and configuration. `check` exit-code meanings are unchanged.
+
+Download the wheel for installation or the source archive for examples and tests. Verify the archive against `SHA256SUMS` before installing. [Full changelog](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.0/CHANGELOG.md) · [简体中文](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.0/README.zh-CN.md)
+
+This is an offline static checker, not a machine-safety certification. Never run the example files on equipment.

@@ -1,4 +1,5 @@
 include LICENSE
+include CHANGELOG.md
 include README.md
 include ENGINEERING_GUIDE.md
 include .cncgate.toml
