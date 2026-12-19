@@ -6,10 +6,12 @@ import math
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 
 DEFAULT_CONFIG_PATH = Path(".cncgate.toml")
+ProfileSource = Literal["explicit", "working_directory", "builtin_example"]
 
 
 @dataclass
@@ -63,12 +65,21 @@ def _require_finite_float(val: object, name: str) -> float:
 
 def load_config(config_path: str | Path | None = None) -> GateConfig:
     """Load and validate GateConfig from a TOML file, or return defaults if not provided."""
+    return load_config_with_source(config_path)[0]
+
+
+def load_config_with_source(
+    config_path: str | Path | None = None,
+) -> tuple[GateConfig, ProfileSource]:
+    """Use the same selection and validation rules for checks and profile inspection."""
     cfg = GateConfig()
+    source: ProfileSource = "explicit"
     if config_path is None:
         if DEFAULT_CONFIG_PATH.exists():
             config_path = DEFAULT_CONFIG_PATH
+            source = "working_directory"
         else:
-            return cfg
+            return cfg, "builtin_example"
 
     path = Path(config_path)
     if not path.exists():
@@ -151,4 +162,4 @@ def load_config(config_path: str | Path | None = None) -> GateConfig:
         oz = _require_finite_float(vals[2], f"work_offsets.{wcs}[2]")
         cfg.work_offsets[wcs.upper()] = (ox, oy, oz)
 
-    return cfg
+    return cfg, source
