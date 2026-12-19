@@ -7,10 +7,16 @@ import sys
 from pathlib import Path
 
 from cncgate import __version__
-from cncgate.config import load_config
+from cncgate.config import DEFAULT_CONFIG_PATH, load_config
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 from cncgate.reporters.formatter import format_json, format_sarif, format_text
 from cncgate.rules.engine import validate_gcode
+
+
+def _same_destination(output: Path, source: Path) -> bool:
+    return output.resolve() == source.resolve() or (
+        output.exists() and source.exists() and output.samefile(source)
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,7 +42,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="text",
         help="Output format (default: text)",
     )
-    check_p.add_argument("--out", default=None, help="Optional output file path")
+    check_p.add_argument(
+        "--out",
+        default=None,
+        help="Report path (cannot be the input, --config, or the default .cncgate.toml)",
+    )
 
     return parser
 
@@ -69,10 +79,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.out:
             try:
                 out_path = Path(args.out)
-                if out_path.resolve() == target.resolve() or (
-                    out_path.exists() and out_path.samefile(target)
-                ):
+                if _same_destination(out_path, target):
                     print("Error: Output path cannot overwrite the input file.", file=sys.stderr)
+                    return 1
+                if _same_destination(out_path, DEFAULT_CONFIG_PATH) or (
+                    args.config is not None and _same_destination(out_path, Path(args.config))
+                ):
+                    print("Error: Output path cannot overwrite the config file.", file=sys.stderr)
                     return 1
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_text(output, encoding="utf-8")
