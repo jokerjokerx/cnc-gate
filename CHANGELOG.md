@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- Write file reports before replacing the selected destination, so an incomplete write cannot truncate a previous report. Input and configuration aliases remain protected.
+
 - A broken link at the working-directory configuration path now fails explicitly instead of silently using the built-in example profile.
 - Redirecting stdout to a legacy encoding no longer crashes on a report containing Unicode. JSON and SARIF retain exact values using JSON escapes; file output remains UTF-8.
 
