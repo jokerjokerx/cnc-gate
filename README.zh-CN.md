@@ -54,13 +54,17 @@ cncgate compare baseline.json candidate.json --format json
 - **2**：报告无效、无法读取，或两份报告记录的版本、方言、单位、配置指纹不一致。不输出差值，请用相同条件重新检查。
 - 旧报告没有来源字段时仍可比较；标准错误会说明哪份报告来源未知，不影响标准输出和原来的计数退出码。
 
+若 CI **只接受双方都有且一致的检查条件**，运行
+`cncgate compare baseline.json candidate.json --require-provenance --format json`。
+任一方缺少来源时退出 **2**，不输出差值，并在标准错误指明是基线还是候选报告缺失；用相同版本和配置重新生成对应报告即可。此选项仅核对报告声明的条件，不证明报告真伪、程序身份或上机安全。
+
 ### 不提供程序，先核对配置
 
 当前源码分支可运行：
 
 ```bash
 cncgate profile
-cncgate profile --config example.toml --dialect grbl --format json
+cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
 `source` 为 `explicit` 表示使用指定文件，`working_directory` 表示自动读取**当前目录**的 `.cncgate.toml`，`builtin_example` 表示未读取配置文件，仅使用内置示例。显式文件不存在或配置无效时退出 **2**，不会静默回退；读取成功退出 **0**。输出只显示生效的方言、单位、规则开关和与检查报告一致的来源指纹，不显示路径和原始机床参数。配置文件里没写的项仍继承示例默认值；这不是设备校验，不会连接机床。

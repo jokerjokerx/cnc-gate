@@ -73,6 +73,12 @@ does not identify the program or the exact code revision, and is not proof of ma
 - An older report without provenance can still be compared. A note on stderr identifies which
   report lacks provenance; stdout and the count-based exit codes remain unchanged.
 
+For CI that must compare **only reports with matching recorded settings**, run
+`cncgate compare baseline.json candidate.json --require-provenance --format json`. If either
+report lacks metadata, the command exits **2**, identifies the missing side on stderr, and
+writes nothing to stdout. Regenerate the affected reports with the same checker and profile.
+This validates recorded settings, not authorship, source identity, or machine safety.
+
 ## Configuration (`.cncgate.toml`)
 
 On the current source branch, preview the exact profile a `check` would use without loading a
@@ -80,7 +86,7 @@ program or connecting to any machine:
 
 ```bash
 cncgate profile
-cncgate profile --config example.toml --dialect grbl --format json
+cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
 The source is `explicit` for `--config`, `working_directory` for an automatically loaded
