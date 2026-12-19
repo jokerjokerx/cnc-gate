@@ -5,6 +5,7 @@
 ### Fixed
 
 - A broken link at the working-directory configuration path now fails explicitly instead of silently using the built-in example profile.
+- Redirecting stdout to a legacy encoding no longer crashes on a report containing Unicode. JSON and SARIF retain exact values using JSON escapes; file output remains UTF-8.
 
 ## [0.2.0](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0)
 

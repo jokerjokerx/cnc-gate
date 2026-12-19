@@ -1,6 +1,7 @@
 """Exercise an installed console entry point with only inert files outside the checkout."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,13 +14,17 @@ def main(executable: Path) -> None:
         work.mkdir()
         source = work / "测试 文件.nc"
 
-        def run(expected: int, *args: str) -> subprocess.CompletedProcess:
+        def run(
+            expected: int, *args: str, encoding: str | None = None
+        ) -> subprocess.CompletedProcess:
             result = subprocess.run(
                 [str(executable), *args],
                 cwd=work,
                 check=False,
                 capture_output=True,
                 text=True,
+                encoding=encoding,
+                env=None if encoding is None else {**os.environ, "PYTHONIOENCODING": encoding},
                 timeout=30,
             )
             if result.returncode != expected:
@@ -40,6 +45,19 @@ def main(executable: Path) -> None:
             assert data["provenance"]["dialect"] == dialect
             if name == "baseline":
                 assert data["provenance"] == preview["provenance"]
+
+        text_console = run(0, "check", source.name, encoding="cp1252")
+        assert text_console.stdout.isascii() and not text_console.stderr
+        # An inert invalid token triggers diagnostics with non-ASCII text.
+        encoded_fixture = work / "中文 诊断.nc"
+        encoded_fixture.write_text("?中文😀", encoding="utf-8")
+        for format_name in ("json", "sarif"):
+            args = ("check", encoded_fixture.name, "--format", format_name)
+            unicode_output = run(1, *args, encoding="utf-8")
+            legacy_output = run(1, *args, encoding="cp1252")
+            assert legacy_output.stdout.isascii() and not legacy_output.stderr
+            assert json.loads(legacy_output.stdout) == json.loads(unicode_output.stdout)
+        encoded_fixture.unlink()
 
         link = work / ".cncgate.toml"
         try:
