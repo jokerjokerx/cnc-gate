@@ -1,0 +1,51 @@
+"""Exercise an installed console entry point with only inert files outside the checkout."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def main(executable: Path) -> None:
+    with TemporaryDirectory(prefix="cncgate-") as base:
+        work = Path(base) / "离线 报告"
+        work.mkdir()
+        source = work / "测试 文件.nc"
+        source.write_text("(comment-only fixture)\r\n", encoding="utf-8")
+
+        def run(expected: int, *args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run(
+                [str(executable), *args],
+                cwd=work,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if result.returncode != expected:
+                raise AssertionError(
+                    f"{args!r}: expected {expected}, got {result.returncode}\n"
+                    f"stdout: {result.stdout}\nstderr: {result.stderr}"
+                )
+            return result
+
+        for name, dialect in (("baseline", "grbl"), ("candidate", "grbl"), ("other", "fanuc")):
+            report = f"{name}.json"
+            run(0, "check", source.name, "--format", "json", "--dialect", dialect, "--out", report)
+            data = json.loads((work / report).read_bytes())
+            assert data["summary"]["errors"] == data["summary"]["warnings"] == 0
+            assert data["provenance"]["dialect"] == dialect
+
+        source.unlink()  # comparing must require only the archived reports
+        args = ["compare", "baseline.json"]
+        matched = run(0, *args, "candidate.json", "--format", "json")
+        assert json.loads(matched.stdout) == {"has_increases": False, "changes": []}
+        assert not matched.stderr
+        mismatch = run(2, *args, "other.json", "--format", "json")
+        assert not mismatch.stdout and "dialect" in mismatch.stderr
+        print("Wheel smoke passed: 3 offline reports; comparison exit codes 0 and 2.")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve(strict=True))
