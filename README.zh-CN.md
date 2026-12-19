@@ -64,7 +64,7 @@ cncgate compare baseline.json candidate.json --format json
 
 ```bash
 cncgate profile
-cncgate profile --config example.toml --dialect grbl --format json
+cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
 `source` 为 `explicit` 表示使用指定文件，`working_directory` 表示自动读取**当前目录**的 `.cncgate.toml`，`builtin_example` 表示未读取配置文件，仅使用内置示例。显式文件不存在或配置无效时退出 **2**，不会静默回退；读取成功退出 **0**。输出只显示生效的方言、单位、规则开关和与检查报告一致的来源指纹，不显示路径和原始机床参数。配置文件里没写的项仍继承示例默认值；这不是设备校验，不会连接机床。
