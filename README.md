@@ -54,8 +54,9 @@ not tell you whether a report was generated. SARIF is for code-scanning integrat
 
 ### Compare two saved JSON reports
 
-**Five-minute walkthrough.** After installing from source above, run these four commands from
-the repository root. They preview the profile, save two actual CNC-Gate JSON reports under the
+**Five-minute walkthrough (unreleased source features).** The published v0.1.0 wheel only has
+`check`; it does not include `profile` or `compare`. Install the cloned `main` source with
+`python -m pip install .` as above, then run these four commands from the repository root. They preview the profile, save two actual CNC-Gate JSON reports under the
 ignored `build/` directory, and compare them. No source files are changed.
 
 ```bash
