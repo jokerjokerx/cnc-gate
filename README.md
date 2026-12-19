@@ -122,6 +122,13 @@ Exposed tools:
 - `simulate_trace(gcode, dialect, config_path)`
 - `suggest_fix(gcode, line_number, dialect, config_path)`
 
+## Reviewing something other than G-code?
+
+- **Two revisions of a STEP assembly:** [STEP-Diff](https://github.com/jokerjokerx/stepdiff) shows which parts changed geometry or placement. It does not inspect the resulting toolpath.
+- **IEC 61131-3 Structured Text:** [PLC-FAT-Gym](https://github.com/jokerjokerx/plc-fat-gym) tests control logic against virtual I/O. It does not drive a physical controller.
+
+These are separate tools, not stages that CNC-Gate runs.
+
 ## Development
 
 ```bash
