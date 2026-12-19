@@ -81,7 +81,7 @@ jobs:
           sha256sum --strict -c SHA256SUMS
           diff -u <(printf '%s\n' SHA256SUMS cnc_gate-0.2.0-py3-none-any.whl cnc_gate-0.2.0.tar.gz) <(LC_ALL=C ls -A)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '406abb39930c364af87c695929d71841bbef8d41' && contains(github.event.head_commit.message, '[cnc-gate-release-v0.2.0]')
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor == 'jokerjokerx' && github.triggering_actor == 'jokerjokerx' && github.event.before == '406abb39930c364af87c695929d71841bbef8d41' && contains(github.event.head_commit.message, '[cnc-gate-release-v0.2.0]')
         with:
           name: cnc-v020-checked-assets
           path: ${{ runner.temp }}/cnc-v020/*
@@ -93,6 +93,7 @@ jobs:
     if: >-
       github.repository == 'jokerjokerx/cnc-gate' && github.repository_owner == 'jokerjokerx' &&
       github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.actor == 'jokerjokerx' && github.triggering_actor == 'jokerjokerx' &&
       github.event.before == '406abb39930c364af87c695929d71841bbef8d41' && contains(github.event.head_commit.message, '[cnc-gate-release-v0.2.0]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -234,11 +235,15 @@ jobs:
           def finalize():
               require(os.environ.get("GITHUB_REPOSITORY") == REPO
                       and os.environ.get("GITHUB_REPOSITORY_OWNER") == "jokerjokerx"
+                      and os.environ.get("GITHUB_ACTOR") == "jokerjokerx"
+                      and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "jokerjokerx"
                       and os.environ.get("GITHUB_EVENT_NAME") == "push"
                       and os.environ.get("GITHUB_REF") == "refs/heads/main", "Unexpected execution context.")
               event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
               require(event["before"] == TARGET and event["after"] == os.environ["GITHUB_SHA"]
-                      and event["repository"]["id"] == 1501449238, "Not the authorized one-time main update.")
+                      and event["repository"]["id"] == 1501449238
+                      and event["sender"]["id"] == AUTHOR["id"] and event["sender"]["login"] == AUTHOR["login"],
+                      "Not the authorized one-time main update.")
               require("[cnc-gate-release-v0.2.0]" in event["head_commit"]["message"].split("\n", 1)[0],
                       "The authorized release marker is missing from the merge subject.")
               data = local_assets()
