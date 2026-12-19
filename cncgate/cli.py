@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -20,6 +21,21 @@ def _same_destination(output: Path, source: Path) -> bool:
     return output.resolve() == source.resolve() or (
         output.exists() and source.exists() and output.samefile(source)
     )
+
+
+def _print_result(output: str, *, json_output: bool = False) -> None:
+    """Escape only when the destination cannot represent the report as written."""
+    encoding = sys.stdout.encoding
+    if encoding:
+        try:
+            output.encode(encoding)
+        except UnicodeEncodeError:
+            if json_output:
+                # JSON requires surrogate-pair escapes for characters outside the BMP.
+                output = json.dumps(json.loads(output), indent=2, ensure_ascii=True)
+            else:
+                output = output.encode(encoding, errors="backslashreplace").decode(encoding)
+    print(output)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -97,7 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError:
             message = "Invalid config settings; check field types and allowed values."
         else:
-            print(format_profile(cfg, args.dialect, source, args.format))
+            _print_result(
+                format_profile(cfg, args.dialect, source, args.format),
+                json_output=args.format == "json",
+            )
             return 0
         print(f"Error: {message}", file=sys.stderr)
         return 2
@@ -112,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if note:
             print(f"Note: {note}", file=sys.stderr)
-        print(format_changes(changes, args.format))
+        _print_result(format_changes(changes, args.format), json_output=args.format == "json")
         return int(any(c.delta > 0 for c in changes))
 
     if args.command == "check":
@@ -153,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Error writing output file: {exc}", file=sys.stderr)
                 return 1
         else:
-            print(output)
+            _print_result(output, json_output=args.format in ("json", "sarif"))
 
         return result.exit_code
 
