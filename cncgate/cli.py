@@ -76,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p.add_argument(
         "--require-provenance",
         action="store_true",
-        help="Exit 2 without a comparison if either report lacks checker/profile metadata",
+        help="Require recorded checker/profile metadata and a consistent check exit code when present",
     )
     return parser
 
@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             cfg = load_config(args.config)
-            gcode_text = target.read_text(encoding="utf-8", errors="strict")
+            gcode_text = target.read_text(encoding="utf-8-sig", errors="strict")
             result = validate_gcode(gcode_text, dialect=args.dialect, config=cfg)
         except (FileNotFoundError, OSError, UnicodeDecodeError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
