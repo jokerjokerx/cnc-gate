@@ -12,7 +12,7 @@ from cncgate import __version__
 from cncgate.config import DEFAULT_CONFIG_PATH, load_config, load_config_with_source
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 from cncgate.reporters.compare import ReportError, compare_with_provenance, format_changes
-from cncgate.reporters.formatter import format_json, format_sarif, format_text
+from cncgate.reporters.formatter import format_counts_json, format_json, format_sarif, format_text
 from cncgate.reporters.provenance import format_profile, make_provenance
 from cncgate.rules.engine import validate_gcode
 
@@ -62,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (default: text)",
     )
     check_p.add_argument(
+        "--counts-only",
+        action="store_true",
+        help="With --format json, omit source details and coordinates; keep counts and provenance",
+    )
+    check_p.add_argument(
         "--out",
         default=None,
         help="Report path (cannot be the input, --config, or the default .cncgate.toml)",
@@ -100,6 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "check" and args.counts_only and args.format != "json":
+        parser.error("--counts-only requires --format json")
 
     if args.command == "profile":
         try:
@@ -149,7 +156,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         if args.format == "json":
-            output = format_json(result, provenance=make_provenance(cfg, args.dialect))
+            provenance = make_provenance(cfg, args.dialect)
+            formatter = format_counts_json if args.counts_only else format_json
+            output = formatter(result, provenance=provenance)
         elif args.format == "sarif":
             output = format_sarif(result, target_file=str(target))
         else:
