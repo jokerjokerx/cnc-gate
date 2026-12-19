@@ -38,6 +38,15 @@ cncgate-mcp
 
 MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fix`，分别用于诊断、汇总模拟结果和查看指定行建议。仅连接可信客户端。
 
+### 比较修改前后的两份报告
+
+```bash
+cncgate compare baseline.json candidate.json
+cncgate compare baseline.json candidate.json --format json
+```
+
+两份报告都用 `check --format json` 生成；请使用同一程序、配置、方言和工具版本。报告没有记录这些来源，工具不能代为核验。比较只读报告，按严重等级和规则编号统计差值，不受行号、诊断顺序或消息文字变化影响。例如，`ERROR ERR_UNKNOWN_GCODE: 0 -> 2 (+2)` 表示该规则多报了两个错误。退出码 **0** 表示没有规则计数增加，**1** 表示至少一项增加（即使其他项减少），**2** 表示报告无法读取、格式无效或计数不一致。相同数量可能对应不同位置或问题；计数持平不代表检查通过，更不能证明可以安全上机。
+
 ## 适用范围
 
 - 默认读取当前目录的 [.cncgate.toml](.cncgate.toml)。请先核验机床限位、安全高度、参考点、刀具和工件偏移。

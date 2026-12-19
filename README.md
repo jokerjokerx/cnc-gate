@@ -49,6 +49,22 @@ Exit codes:
 - `1`: Blocking `ERROR` diagnostics found
 - `2`: Only `WARNING` diagnostics found
 
+### Compare two saved JSON reports
+
+```bash
+cncgate compare baseline.json candidate.json
+cncgate compare baseline.json candidate.json --format json
+```
+
+Use reports created by `check --format json` for the same program with the same profile, dialect and
+checker version. The JSON reports do not record this provenance, so the tool cannot verify it.
+`compare` reads the reports only. It lists changes in count per severity and rule
+ID, ignoring line shifts, diagnostic order and message text. For example,
+`ERROR ERR_UNKNOWN_GCODE: 0 -> 2 (+2)` means that rule reported two more errors. In CI, exit **0** means no rule count
+increased, **1** means at least one increased (even if others fell), and **2** means a report could
+not be read or its counts are inconsistent. An unchanged count can hide different findings: it
+does not mean the program passed or is safe to run.
+
 ## Configuration (`.cncgate.toml`)
 
 ```toml

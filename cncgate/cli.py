@@ -9,6 +9,7 @@ from pathlib import Path
 from cncgate import __version__
 from cncgate.config import DEFAULT_CONFIG_PATH, load_config
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
+from cncgate.reporters.compare import ReportError, compare_reports, format_changes
 from cncgate.reporters.formatter import format_json, format_sarif, format_text
 from cncgate.rules.engine import validate_gcode
 
@@ -48,12 +49,32 @@ def build_parser() -> argparse.ArgumentParser:
         help="Report path (cannot be the input, --config, or the default .cncgate.toml)",
     )
 
+    compare_p = subparsers.add_parser(
+        "compare",
+        help="Compare rule counts in two saved JSON reports",
+        description=(
+            "Compare rule counts only; report provenance and individual findings are not matched. "
+            "Exit 0: no count increased; 1: a count increased; 2: input error."
+        ),
+    )
+    compare_p.add_argument("baseline", type=Path, help="Earlier CNC-Gate JSON report")
+    compare_p.add_argument("candidate", type=Path, help="New CNC-Gate JSON report")
+    compare_p.add_argument("--format", choices=("text", "json"), default="text")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.command == "compare":
+        try:
+            changes = compare_reports(args.baseline, args.candidate)
+        except ReportError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        print(format_changes(changes, args.format))
+        return int(any(c.delta > 0 for c in changes))
 
     if args.command == "check":
         target = Path(args.file)
