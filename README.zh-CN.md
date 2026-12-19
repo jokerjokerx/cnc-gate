@@ -73,6 +73,16 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 `cncgate compare baseline.json candidate.json --require-provenance --format json`。
 任一方缺少来源时退出 **2**，不输出差值，并在标准错误指明是基线还是候选报告缺失；用相同版本和配置重新生成对应报告即可。严格模式下，如报告带 `summary.exit_code`，它还必须是与诊断一致的整数（有错误为 1，否则仅警告为 2，无诊断为 0）；值矛盾或类型错误同样退出 2。缺少该字段本身不是错误。默认的计数比较不变。这些核对不证明报告真伪、程序身份或上机安全。
 
+### 分享精简的对比报告
+
+当前源码支持仅输出计数的 JSON（已发布的 v0.2.0 不含此选项）：
+
+```bash
+cncgate check program.nc --format json --counts-only --out shareable-counts.json
+```
+
+精简报告去掉源码、诊断文字、行号、路径、坐标和状态快照，保留计数、严重级别、规则编号、检查退出码，以及工具版本、方言、单位和配置指纹。检查条件匹配时，可与普通 JSON 做严格比较。它不等同于匿名化，分享前仍应核对保留的信息；普通 JSON 和 SARIF 可能含源码或路径。`--counts-only` 只能配合 `--format json`，格式组合无效时退出 2，不写报告。
+
 ### 不提供程序，先核对配置
 
 0.2.0 或更新版本可运行：

@@ -57,6 +57,27 @@ def main(executable: Path) -> None:
             legacy_output = run(1, *args, encoding="cp1252")
             assert legacy_output.stdout.isascii() and not legacy_output.stderr
             assert json.loads(legacy_output.stdout) == json.loads(unicode_output.stdout)
+        ordinary = run(1, "check", encoded_fixture.name, "--format", "json", encoding="utf-8")
+        compact = run(
+            1, "check", encoded_fixture.name, "--format", "json", "--counts-only", encoding="utf-8"
+        )
+        ordinary_data, compact_data = json.loads(ordinary.stdout), json.loads(compact.stdout)
+        assert "中文😀" in ordinary_data["diagnostics"][0]["raw_line"]
+        assert "中文😀" not in compact.stdout
+        assert set(compact_data["diagnostics"][0]) == {"severity", "rule_id"}
+        assert compact_data["provenance"] == ordinary_data["provenance"]
+        for name, output in (("ordinary.json", ordinary), ("compact.json", compact)):
+            (work / name).write_text(output.stdout, encoding="utf-8")
+        matched_counts = run(
+            0,
+            "compare",
+            "ordinary.json",
+            "compact.json",
+            "--require-provenance",
+            "--format",
+            "json",
+        )
+        assert json.loads(matched_counts.stdout) == {"has_increases": False, "changes": []}
         encoded_fixture.unlink()
 
         link = work / ".cncgate.toml"

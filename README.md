@@ -103,6 +103,21 @@ In this mode, if `summary.exit_code` is present it must also agree with the repo
 2; a missing exit-code field is not an error by itself. Default count-only comparisons are unchanged.
 These checks do not validate authorship, source identity, or machine safety.
 
+### Share a smaller comparison report
+
+The current source branch can emit a counts-only JSON report (not yet in the v0.2.0 wheel):
+
+```bash
+cncgate check program.nc --format json --counts-only --out shareable-counts.json
+```
+
+This omits source lines, diagnostic messages and locations, path/coordinate details, and machine-state
+snapshots. It retains counts, severity and rule IDs, the check exit code, and provenance (checker
+version, dialect, units and the configuration fingerprint). Strict comparisons work with these
+reports and ordinary JSON when recorded settings match. The reduced report is not anonymous; review
+what it retains before sharing. Ordinary JSON and SARIF can still contain source or path details.
+`--counts-only` requires `--format json`; invalid combinations exit 2 without writing a report.
+
 ## Configuration (`.cncgate.toml`)
 
 With CNC-Gate 0.2.0 or newer, preview the exact profile a `check` would use without loading a
