@@ -70,7 +70,7 @@ def format_text(result: ValidationResult, target_file: str = "program.nc") -> st
     lines.append("-" * 60)
 
     if not result.diagnostics:
-        lines.append("PASS: No safety issues detected.")
+        lines.append("No diagnostics from the configured static checks.")
         return "\n".join(lines)
 
     for d in result.diagnostics:
