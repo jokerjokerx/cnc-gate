@@ -58,7 +58,9 @@ def _read(path: Path) -> tuple[Counter[tuple[str, str]], Provenance | None]:
     return counts, report.get("provenance")
 
 
-def compare_with_provenance(baseline: Path, candidate: Path) -> tuple[list[RuleChange], str | None]:
+def compare_with_provenance(
+    baseline: Path, candidate: Path, *, require_provenance: bool = False
+) -> tuple[list[RuleChange], str | None]:
     before, base_info = _read(baseline)
     after, candidate_info = _read(candidate)
     note = None
@@ -68,6 +70,11 @@ def compare_with_provenance(baseline: Path, candidate: Path) -> tuple[list[RuleC
             for name, info in (("baseline", base_info), ("candidate", candidate_info))
             if info is None
         )
+        if require_provenance:
+            raise ReportError(
+                f"Provenance required but missing for {missing}. "
+                "Regenerate the affected reports with the same checker and profile."
+            )
         note = f"Provenance unknown for {missing}; comparing rule counts only."
     else:
         differences = [
