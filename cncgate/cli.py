@@ -90,6 +90,11 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p.add_argument("candidate", type=Path, help="New CNC-Gate JSON report")
     compare_p.add_argument("--format", choices=("text", "json"), default="text")
     compare_p.add_argument(
+        "--increases-only",
+        action="store_true",
+        help="Show only increases in rule counts, without changing comparison exit codes",
+    )
+    compare_p.add_argument(
         "--require-provenance",
         action="store_true",
         help="Require recorded checker/profile metadata and a consistent check exit code when present",
@@ -133,7 +138,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if note:
             print(f"Note: {note}", file=sys.stderr)
-        _print_result(format_changes(changes, args.format), json_output=args.format == "json")
+        _print_result(
+            format_changes(changes, args.format, increases_only=args.increases_only),
+            json_output=args.format == "json",
+        )
         return int(any(c.delta > 0 for c in changes))
 
     if args.command == "check":

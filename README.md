@@ -115,6 +115,13 @@ In this mode, if `summary.exit_code` is present it must also agree with the repo
 2; a missing exit-code field is not an error by itself. Default count-only comparisons are unchanged.
 These checks do not validate authorship, source identity, or machine safety.
 
+To keep a CI review focused on increases, use the current source branch's
+`cncgate compare baseline.json candidate.json --require-provenance --increases-only --format json`.
+Only positive deltas appear in `changes`: `before: 0` means this severity/rule pair was absent
+in the baseline; `before > 0` means the count of an existing pair rose. Neither identifies
+which individual findings changed. The JSON keys, recorded-settings checks and exit codes
+are unchanged. Leave the option off to see decreases too. The v0.2.0 wheel does not have this flag.
+
 ### Share a smaller comparison report
 
 The current source branch can emit a counts-only JSON report (not yet in the v0.2.0 wheel):

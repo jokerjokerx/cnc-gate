@@ -149,3 +149,68 @@ def test_invalid_utf16_report_does_not_produce_a_comparison(tmp_path, capsys, da
     assert archived.name in captured.err and not captured.out
     if damage == "duplicate-key":
         assert "duplicate JSON object key" in captured.err
+
+
+def test_increases_only_keeps_new_and_existing_increases_when_total_is_unchanged(tmp_path, capsys):
+    old = write_report(
+        tmp_path / "old.json",
+        [("ERROR", "DROPPED")] * 2 + [("ERROR", "EXISTING"), ("WARNING", "STABLE")],
+    )
+    new = write_report(
+        tmp_path / "new.json",
+        [("ERROR", "EXISTING")] * 2 + [("ERROR", "NEW"), ("WARNING", "STABLE")],
+    )
+    args = ["compare", str(old), str(new)]
+    assert main([*args, "--format", "json"]) == 1
+    original = capsys.readouterr()
+    full = json.loads(original.out)
+    assert full["has_increases"] is True
+    assert [(row["rule_id"], row["delta"]) for row in full["changes"]] == [
+        ("DROPPED", -2),
+        ("EXISTING", 1),
+        ("NEW", 1),
+    ]
+
+    assert main([*args, "--increases-only", "--format", "json"]) == 1
+    result = capsys.readouterr()
+    assert result.err == original.err
+    assert json.loads(result.out) == {
+        "has_increases": True,
+        "changes": [
+            {"severity": "ERROR", "rule_id": "EXISTING", "before": 1, "after": 2, "delta": 1},
+            {"severity": "ERROR", "rule_id": "NEW", "before": 0, "after": 1, "delta": 1},
+        ],
+    }
+
+    assert main([*args, "--increases-only"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "ERROR EXISTING: 1 -> 2 (+1)",
+        "ERROR NEW: 0 -> 1 (+1)",
+    ]
+
+
+def test_increases_only_does_not_claim_decreases_were_unchanged(tmp_path, capsys):
+    old = write_report(tmp_path / "old.json", [("WARNING", "FIXED")])
+    new = write_report(tmp_path / "new.json", [])
+    args = ["compare", str(old), str(new)]
+    assert main(args) == 0
+    assert capsys.readouterr().out.splitlines() == ["WARNING FIXED: 1 -> 0 (-1)"]
+
+    assert main([*args, "--increases-only"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["No rule counts increased."]
+
+    assert main([*args, "--increases-only", "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"has_increases": False, "changes": []}
+
+
+@pytest.mark.parametrize("invalid", [False, True], ids=["missing-provenance", "invalid-report"])
+def test_increases_only_still_checks_inputs_before_filtering(tmp_path, capsys, invalid):
+    report = write_report(tmp_path / "report.json", [])
+    if invalid:
+        report.write_text("[]", encoding="utf-8")
+    args = ["compare", str(report), str(report), "--format", "json", "--require-provenance"]
+    assert main(args) == 2
+    original = capsys.readouterr()
+    assert original.err and not original.out
+    assert main([*args, "--increases-only"]) == 2
+    assert capsys.readouterr() == original

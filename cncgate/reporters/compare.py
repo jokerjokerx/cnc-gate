@@ -126,7 +126,11 @@ def compare_reports(baseline: Path, candidate: Path) -> list[RuleChange]:
     return compare_with_provenance(baseline, candidate)[0]
 
 
-def format_changes(changes: list[RuleChange], output_format: str) -> str:
+def format_changes(
+    changes: list[RuleChange], output_format: str, *, increases_only: bool = False
+) -> str:
+    if increases_only:
+        changes = [change for change in changes if change.delta > 0]
     if output_format == "json":
         return json.dumps(
             {
@@ -136,7 +140,7 @@ def format_changes(changes: list[RuleChange], output_format: str) -> str:
             indent=2,
         )
     if not changes:
-        return "No rule counts changed."
+        return "No rule counts increased." if increases_only else "No rule counts changed."
     return "\n".join(
         f"{c.severity} {c.rule_id}: {c.before} -> {c.after} ({c.delta:+d})" for c in changes
     )

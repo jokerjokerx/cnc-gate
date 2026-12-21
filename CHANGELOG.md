@@ -4,6 +4,8 @@
 
 ### Added
 
+- `compare --increases-only` omits decreases from text and JSON comparisons for CI review. It retains both newly present and already present severity/rule pairs when their counts rise; exit codes and report validation are unchanged.
+
 - `check --format json --counts-only` exports minimal diagnostic counts and provenance for sharing or comparison without source lines, paths, or modeled coordinates. Full JSON and SARIF are unchanged.
 
 ### Fixed
