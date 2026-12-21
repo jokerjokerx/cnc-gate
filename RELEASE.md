@@ -1,13 +1,15 @@
-## CNC-Gate v0.2.0
+## CNC-Gate v0.2.1
 
-Compare saved offline G-code reports in CI and preview the profile before checking anything.
+Compare two saved reports offline, even when their overall error totals are equal.
 
-- `cncgate profile` shows the effective dialect, units, rule switches and configuration source without a G-code file.
-- `cncgate compare before.json after.json` shows changes in diagnostic counts per severity and rule. Use `--require-provenance` to require matching recorded checker settings and reject contradictory recorded statuses.
-- `check --out` protects the input and configuration from accidental replacement and accepts UTF-8 files with a leading byte-order mark.
+- `cncgate compare baseline.json candidate.json --require-provenance --increases-only --format json --out review.json` saves only growing rule counts; it refuses to overwrite either input. Exit 1 means at least one count increased, not a failed write.
+- `check --format json --counts-only` exports shareable counts and settings without source lines, positions, or paths. Review the retained fields before sharing.
+- `compare` reads BOM-marked UTF-16 and rejects duplicate JSON keys. A failed report write preserves the previous output.
 
-**Compatibility:** Python 3.11+; no third-party runtime dependencies for the CLI. Saved v0.1.0 reports still compare by default, with a note on stderr about missing provenance. For strict comparisons, regenerate both reports using the same checker version and configuration. `check` exit-code meanings are unchanged.
+**Install:** download `cnc_gate-0.2.1-py3-none-any.whl` from Assets, verify it against `SHA256SUMS`, then run `python -m pip install --no-index --no-deps ./cnc_gate-0.2.1-py3-none-any.whl`. Python 3.11+; no runtime dependency for the CLI. `cncgate --version` should print `cncgate 0.2.1`.
 
-Download the wheel for installation or the source archive for examples and tests. Verify the archive against `SHA256SUMS` before installing. [Full changelog](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.0/CHANGELOG.md) · [简体中文](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.0/README.zh-CN.md)
+**Archive migration / 归档迁移:** comparisons between reports recording different checker versions exit **2**, even outside strict mode. Preserve old pairs. To compare after upgrading, regenerate both reports with the same new checker and settings. 保留旧归档，升级后用同一新版本和相同配置重新生成两份报告，不要改写来源字段。
 
-This is an offline static checker, not a machine-safety certification. Never run the example files on equipment.
+[Two-file example / 双报告示例](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/docs/offline-review-handoff.md) · [Full changelog](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/CHANGELOG.md) · [简体中文](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/README.zh-CN.md)
+
+The examples are for static software tests only, not for use on machinery.

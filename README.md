@@ -46,11 +46,11 @@ cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --ou
 
 Program files may be UTF-8 with or without one leading byte-order mark (BOM); invalid UTF-8 still fails to decode.
 
-On the current source branch, if the console encoding cannot represent a character, JSON and
+In 0.2.1, if the console encoding cannot represent a character, JSON and
 SARIF written to stdout use standard JSON escapes without changing the decoded report. Text
 output displays an escape for unsupported characters. `--out` continues to write UTF-8.
 
-On the current source branch, `--out` stages the complete report in the destination directory
+In 0.2.1, `--out` stages the complete report in the destination directory
 before replacing it. A failed write does not truncate a previous report. A symlink to a regular
 report is kept and its destination is updated; replacing a hardlinked report name does not
 rewrite the other names. Report output cannot replace any input or configuration alias.
@@ -68,7 +68,7 @@ integrations, not `compare`.
 
 **Five-minute walkthrough (requires CNC-Gate 0.2.0 or newer).** The original v0.1.0 wheel does
 not include `profile` or `compare`. Install from the cloned source with `python -m pip install .`
-as above, or use the [v0.2.0 release wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0).
+as above, or use the [v0.2.1 release wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.1).
 Run these four commands from the repository root to use the bundled fixtures. They save both
 reports under the ignored `build/` directory and do not change either source file.
 
@@ -96,13 +96,13 @@ does not identify the program or the exact code revision, and is not proof of ma
 - Exit **0**: no rule count increased. The same count can still hide different findings.
 - Exit **1**: at least one count increased, even if others fell.
 - Exit **2**: a report is invalid/unreadable, or the two recorded versions, dialects, units or
-  profile fingerprints differ. No counts are emitted. Recheck using the same settings.
+  profile fingerprints differ. No counts are emitted. Keep old pairs intact; when upgrading, regenerate **both** reports with the same checker version and settings.
 - An older report without provenance can still be compared. A note on stderr identifies which
   report lacks provenance; stdout and the count-based exit codes remain unchanged.
-- Use `check --out` to save UTF-8 JSON directly. The current source branch also reads archived
+- Use `check --out` to save UTF-8 JSON directly. Version 0.2.1 also reads archived
   JSON saved as UTF-16 with a little- or big-endian BOM (for example, PowerShell
   `Out-File -Encoding Unicode`). The v0.2.0 wheel requires UTF-8, with or without a BOM.
-- The current source branch rejects duplicate keys in archived JSON with exit **2** in either mode:
+- Version 0.2.1 rejects duplicate keys in archived JSON with exit **2** in either mode:
   a repeated field can have different meanings for different readers. Regenerate the report;
   unambiguous legacy reports still work as described above.
 
@@ -115,14 +115,14 @@ In this mode, if `summary.exit_code` is present it must also agree with the repo
 2; a missing exit-code field is not an error by itself. Default count-only comparisons are unchanged.
 These checks do not validate authorship, source identity, or machine safety.
 
-To keep a CI review focused on increases, use the current source branch's
+To keep a CI review focused on increases, use CNC-Gate 0.2.1's
 `cncgate compare baseline.json candidate.json --require-provenance --increases-only --format json`.
 Only positive deltas appear in `changes`: `before: 0` means this severity/rule pair was absent
 in the baseline; `before > 0` means the count of an existing pair rose. Neither identifies
 which individual findings changed. The JSON keys, recorded-settings checks and exit codes
 are unchanged. Leave the option off to see decreases too. The v0.2.0 wheel does not have this flag.
 
-On the current source branch, save a comparison file without shell redirection:
+In 0.2.1, save a comparison file without shell redirection:
 
 ```bash
 cncgate compare baseline.json candidate.json --require-provenance --format json --out build/comparison.json
@@ -138,7 +138,7 @@ for this run's result. The published v0.2.0 wheel does not have `compare --out`.
 
 [Try the two-file offline reviewer handoff](docs/offline-review-handoff.md) without any program or configuration.
 
-The current source branch can emit a counts-only JSON report (not yet in the v0.2.0 wheel):
+CNC-Gate 0.2.1 can emit a counts-only JSON report:
 
 ```bash
 cncgate check program.nc --format json --counts-only --out shareable-counts.json
@@ -163,7 +163,7 @@ cncgate profile --config .cncgate.toml --dialect grbl --format json
 
 The source is `explicit` for `--config`, `working_directory` for an automatically loaded
 `.cncgate.toml` in the current directory, or `builtin_example` if neither is present. A missing explicit
-file or invalid profile never falls back to the example. The current source branch also rejects a
+file or invalid profile never falls back to the example. Version 0.2.1 also rejects a
 broken configuration link instead of falling back (this fix is not in the v0.2.0 wheel).
 In these cases `profile` exits **2**, and `check` exits **1** without producing a new report.
 A successful preview exits **0**.
