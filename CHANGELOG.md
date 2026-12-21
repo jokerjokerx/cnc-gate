@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- `compare` now reads saved JSON reports encoded as BOM-marked UTF-16 LE/BE as well as UTF-8. Report output and program input encodings are unchanged.
+
 - Write file reports before replacing the selected destination, so an incomplete write cannot truncate a previous report. Input and configuration aliases remain protected.
 
 - A broken link at the working-directory configuration path now fails explicitly instead of silently using the built-in example profile.
