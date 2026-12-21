@@ -34,9 +34,9 @@ cncgate check examples/safe_part.nc --format json
 cncgate check examples/unsafe_part.nc --config .cncgate.toml --format sarif --out report.sarif
 ```
 
-程序文件使用 UTF-8，文件开头可以带一个 BOM；非法 UTF-8 字节仍会导致读取失败。 当前源码在终端编码无法表示某个字符时会使用转义：JSON 和 SARIF 解析后内容不变，纯文本用转义显示不能表示的字符；`--out` 仍写 UTF‑8。
+程序文件使用 UTF-8，文件开头可以带一个 BOM；非法 UTF-8 字节仍会导致读取失败。 0.2.1 版在终端编码无法表示某个字符时会使用转义：JSON 和 SARIF 解析后内容不变，纯文本用转义显示不能表示的字符；`--out` 仍写 UTF‑8。
 
-当前源码会在目标目录先写入完整报告，再替换 `--out` 指定的文件。因此写入失败不会截断旧报告；普通软链接保留并更新其目标，替换普通硬链接的报告名不会改写其他链接。输入文件与配置文件的任何别名仍不能用作报告目的地。
+0.2.1 版会在目标目录先写入完整报告，再替换 `--out` 指定的文件。因此写入失败不会截断旧报告；普通软链接保留并更新其目标，替换普通硬链接的报告名不会改写其他链接。输入文件与配置文件的任何别名仍不能用作报告目的地。
 
 第二条会写出用于代码扫描平台的 SARIF 报告，并按预期退出 **1**。对 `check` 而言，**0** 表示当前配置的静态检查没有诊断，不是安全认证；**1** 既可能是报告有错误，也可能是输入、配置或写出失败；**2** 可能是报告里只有警告，也可能是命令参数无效、没有生成报告。CI 应保留标准错误，并在比较前[核对本次运行生成的报告](docs/ci-report-comparison.md)，不能仅凭退出码判断。SARIF 不能当作 `compare` 的输入。
 
@@ -51,7 +51,7 @@ MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fi
 
 ### 比较修改前后的两份报告
 
-**五分钟走通报告流程（需 0.2.0 或更新版本）。** 原版 v0.1.0 不包含 `profile`、`compare`。按上面步骤从源码安装，或安装 [v0.2.0 的 wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0)。在仓库根目录执行以下命令，预览配置并在 Git 忽略的 `build/` 下生成、比较两份 JSON 报告。不会修改输入文件。
+**五分钟走通报告流程（需 0.2.0 或更新版本）。** 原版 v0.1.0 不包含 `profile`、`compare`。按上面步骤从源码安装，或安装 [v0.2.1 的 wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.1)。在仓库根目录执行以下命令，预览配置并在 Git 忽略的 `build/` 下生成、比较两份 JSON 报告。不会修改输入文件。
 
 ```bash
 cncgate profile
@@ -70,20 +70,20 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 - **1**：至少一项增加，即使其他项减少。
 - **2**：报告无效、无法读取，或两份报告记录的版本、方言、单位、配置指纹不一致。不输出差值，请用相同条件重新检查。
 - 旧报告没有来源字段时仍可比较；标准错误会说明哪份报告来源未知，不影响标准输出和原来的计数退出码。
-- 用 `check --out` 可直接保存 UTF-8 JSON。当前源码也能比较带字节顺序标记（BOM）的 UTF-16 小端或大端归档，例如 PowerShell 用 `Out-File -Encoding Unicode` 保存的报告。已发布的 v0.2.0 只读取 UTF-8 报告（可带 BOM）。
-- 当前源码在普通及严格比较中都会拒绝有重复键的存档 JSON，退出 **2**；请重新生成报告。没有歧义的旧报告仍按上面的规则处理。
+- 用 `check --out` 可直接保存 UTF-8 JSON。0.2.1 版也能比较带字节顺序标记（BOM）的 UTF-16 小端或大端归档，例如 PowerShell 用 `Out-File -Encoding Unicode` 保存的报告。已发布的 v0.2.0 只读取 UTF-8 报告（可带 BOM）。
+- 0.2.1 版在普通及严格比较中都会拒绝有重复键的存档 JSON，退出 **2**；请重新生成报告。没有歧义的旧报告仍按上面的规则处理。
 
 若 CI **只接受双方都有且一致的检查条件**，运行
 `cncgate compare baseline.json candidate.json --require-provenance --format json`。
 任一方缺少来源时退出 **2**，不输出差值，并在标准错误指明是基线还是候选报告缺失；用相同版本和配置重新生成对应报告即可。严格模式下，如报告带 `summary.exit_code`，它还必须是与诊断一致的整数（有错误为 1，否则仅警告为 2，无诊断为 0）；值矛盾或类型错误同样退出 2。缺少该字段本身不是错误。默认的计数比较不变。这些核对不证明报告真伪、程序身份或上机安全。
 
-如果 CI 只想展示计数增加项，当前源码可运行
+如果 CI 只想展示计数增加项，0.2.1 版可运行
 `cncgate compare baseline.json candidate.json --require-provenance --increases-only --format json`。
 `changes` 只列正差值：`before: 0` 指基线里没有这一「严重等级 + 规则编号」组合，
 `before > 0` 指已有组合的计数上升。两者都不能指出具体哪条诊断是新的。
 JSON 字段、来源核对和退出码不变；去掉这个选项也会显示减少项。已发布的 v0.2.0 不含此选项。
 
-当前源码可以直接把差值保存为文件，不需要 shell 重定向：
+0.2.1 版可以直接把差值保存为文件，不需要 shell 重定向：
 
 ```bash
 cncgate compare baseline.json candidate.json --require-provenance --format json --out build/comparison.json
@@ -97,7 +97,7 @@ CI 每次应使用新路径，避免把旧结果误当成本次输出。已发�
 
 [用两份归档走一遍离线审查](docs/offline-review-handoff.md)，不需要程序或配置。
 
-当前源码支持仅输出计数的 JSON（已发布的 v0.2.0 不含此选项）：
+0.2.1 版支持仅输出计数的 JSON（已发布的 v0.2.0 不含此选项）：
 
 ```bash
 cncgate check program.nc --format json --counts-only --out shareable-counts.json
@@ -114,7 +114,7 @@ cncgate profile
 cncgate profile --config .cncgate.toml --dialect grbl --format json
 ```
 
-`source` 为 `explicit` 表示使用指定文件，`working_directory` 表示自动读取**当前目录**的 `.cncgate.toml`，`builtin_example` 表示未读取配置文件，仅使用内置示例。指定的文件不存在或配置无效时，不会回退到示例。当前源码还会拒绝断开的配置链接（已发布的 v0.2.0 尚不包含此修复）。`profile` 退出 **2**，`check` 退出 **1**，不会生成新报告；成功预览退出 **0**。输出只显示生效的方言、单位、规则开关和与检查报告一致的来源指纹，不显示路径和原始机床参数。配置文件里没写的项仍继承示例默认值；这不是设备校验，不会连接机床。
+`source` 为 `explicit` 表示使用指定文件，`working_directory` 表示自动读取**当前目录**的 `.cncgate.toml`，`builtin_example` 表示未读取配置文件，仅使用内置示例。指定的文件不存在或配置无效时，不会回退到示例。0.2.1 版还会拒绝断开的配置链接（已发布的 v0.2.0 尚不包含此修复）。`profile` 退出 **2**，`check` 退出 **1**，不会生成新报告；成功预览退出 **0**。输出只显示生效的方言、单位、规则开关和与检查报告一致的来源指纹，不显示路径和原始机床参数。配置文件里没写的项仍继承示例默认值；这不是设备校验，不会连接机床。
 
 ## 适用范围
 

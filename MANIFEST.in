@@ -6,6 +6,8 @@ include .cncgate.toml
 recursive-include examples *.nc
 recursive-include tests *.py
 include README.zh-CN.md
+include RELEASE.md
+include docs/ci-report-comparison.md
 include docs/arc-limit.svg
 include docs/offline-review-handoff.md
 recursive-include examples/report-review *.json

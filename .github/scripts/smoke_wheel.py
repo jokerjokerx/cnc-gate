@@ -35,6 +35,8 @@ def main(executable: Path) -> None:
             return result
 
         preview = json.loads(run(0, "profile", "--dialect", "grbl", "--format", "json").stdout)
+        version_line = run(0, "--version").stdout.strip()
+        assert version_line == f"cncgate {preview['provenance']['checker_version']}"
         assert preview["source"] == "builtin_example" and not source.exists()
         source.write_bytes("(comment-only fixture)\r\n".encode("utf-8-sig"))
         for name, dialect in (("baseline", "grbl"), ("candidate", "grbl"), ("other", "fanuc")):

@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased](https://github.com/jokerjokerx/cnc-gate/compare/v0.2.0...main)
+## [Unreleased](https://github.com/jokerjokerx/cnc-gate/compare/v0.2.1...main)
+
+## [0.2.1](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.1)
+
+**Upgrading report comparisons:** keep archived pairs. Reports with two different recorded checker versions (such as 0.2.0 and 0.2.1) return exit **2** in either mode. For a new comparison, regenerate both reports with 0.2.1 and matching settings; do not edit their provenance.
 
 ### Added
 
