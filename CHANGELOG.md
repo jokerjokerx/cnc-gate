@@ -4,6 +4,8 @@
 
 ### Added
 
+- `compare --out PATH` publishes a complete UTF-8 comparison without shell redirection. Both input reports are protected from output aliases; failed comparisons or writes leave any previous artifact intact.
+
 - `compare --increases-only` omits decreases from text and JSON comparisons for CI review. It retains both newly present and already present severity/rule pairs when their counts rise; exit codes and report validation are unchanged.
 
 - `check --format json --counts-only` exports minimal diagnostic counts and provenance for sharing or comparison without source lines, paths, or modeled coordinates. Full JSON and SARIF are unchanged.

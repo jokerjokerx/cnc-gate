@@ -83,6 +83,16 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 `before > 0` 指已有组合的计数上升。两者都不能指出具体哪条诊断是新的。
 JSON 字段、来源核对和退出码不变；去掉这个选项也会显示减少项。已发布的 v0.2.0 不含此选项。
 
+当前源码可以直接把差值保存为文件，不需要 shell 重定向：
+
+```bash
+cncgate compare baseline.json candidate.json --require-provenance --format json --out build/comparison.json
+```
+
+`--out` 写入 UTF-8 文件，不输出到标准输出，且不会覆盖任何一个输入报告，包括符号链接或硬链接指向同一文件的情况。
+退出 **1** 仍表示已保存差值且有计数增加；输出失败也退出 **2**，原有结果文件不变。
+CI 每次应使用新路径，避免把旧结果误当成本次输出。已发布的 v0.2.0 不支持 `compare --out`。
+
 ### 分享精简的对比报告
 
 当前源码支持仅输出计数的 JSON（已发布的 v0.2.0 不含此选项）：
