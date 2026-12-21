@@ -1,0 +1,15 @@
+{
+  "summary": {"errors": 3, "warnings": 0, "exit_code": 1},
+  "diagnostics": [
+    {"severity": "ERROR", "rule_id": "ERR_UNKNOWN_GCODE"},
+    {"severity": "ERROR", "rule_id": "ERR_UNKNOWN_GCODE"},
+    {"severity": "ERROR", "rule_id": "ERR_UNPARSED_TOKEN"}
+  ],
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.0.0-fixture",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+}
