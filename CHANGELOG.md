@@ -20,6 +20,10 @@
 - Redirecting stdout to a legacy encoding no longer crashes on a report containing Unicode. JSON and SARIF retain exact values using JSON escapes; file output remains UTF-8.
 - Refuse to compare archived JSON with duplicate object keys, instead of silently accepting only one of the repeated values. Valid legacy reports remain readable.
 
+### Documentation
+
+- Add a two-archive reviewer walkthrough using synthetic counts-only reports, with one newly present rule and one existing rule increase despite equal error totals.
+
 ## [0.2.0](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.0)
 
 For archived reports from v0.1.0, the default comparison still works, with an unknown-provenance

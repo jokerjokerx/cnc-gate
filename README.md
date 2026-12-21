@@ -136,6 +136,8 @@ for this run's result. The published v0.2.0 wheel does not have `compare --out`.
 
 ### Share a smaller comparison report
 
+[Try the two-file offline reviewer handoff](docs/offline-review-handoff.md) without any program or configuration.
+
 The current source branch can emit a counts-only JSON report (not yet in the v0.2.0 wheel):
 
 ```bash
