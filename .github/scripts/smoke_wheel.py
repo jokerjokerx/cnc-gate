@@ -90,6 +90,27 @@ def main(executable: Path) -> None:
             "json",
         )
         assert recoded.stdout == matched_counts.stdout and not recoded.stderr
+
+        # Compare a clean report with a count-only report from the same settings.
+        clean_args = ("check", source.name, "--format", "json", "--out", "clean.json")
+        run(0, *clean_args)
+        focus = ("--require-provenance", "--increases-only", "--format", "json")
+        increase = run(1, "compare", "clean.json", "compact.json", *focus)
+        assert not increase.stderr
+        assert json.loads(increase.stdout) == {
+            "has_increases": True,
+            "changes": [
+                {
+                    "severity": "ERROR",
+                    "rule_id": "ERR_UNPARSED_TOKEN",
+                    "before": 0,
+                    "after": 1,
+                    "delta": 1,
+                }
+            ],
+        }
+        decrease = run(0, "compare", "compact.json", "clean.json", *focus)
+        assert decrease.stdout == matched_counts.stdout and not decrease.stderr
         encoded_fixture.unlink()
 
         link = work / ".cncgate.toml"
@@ -137,7 +158,7 @@ def main(executable: Path) -> None:
         (work / "ambiguous.json").write_text(repeated, encoding="utf-8")
         rejected = run(2, *args, "ambiguous.json", "--require-provenance", "--format", "json")
         assert "duplicate JSON object key" in rejected.stderr and not rejected.stdout
-        print("Wheel smoke passed: 3 offline reports; comparison exit codes 0 and 2.")
+        print("Wheel smoke passed: offline reports and comparison exit codes 0, 1 and 2.")
 
 
 if __name__ == "__main__":
