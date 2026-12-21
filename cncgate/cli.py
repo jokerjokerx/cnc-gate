@@ -90,6 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     compare_p.add_argument("candidate", type=Path, help="New CNC-Gate JSON report")
     compare_p.add_argument("--format", choices=("text", "json"), default="text")
     compare_p.add_argument(
+        "--out", type=Path, help="Save the UTF-8 comparison here instead of printing to stdout"
+    )
+    compare_p.add_argument(
         "--increases-only",
         action="store_true",
         help="Show only increases in rule counts, without changing comparison exit codes",
@@ -133,15 +136,19 @@ def main(argv: list[str] | None = None) -> int:
             changes, note = compare_with_provenance(
                 args.baseline, args.candidate, require_provenance=args.require_provenance
             )
-        except ReportError as exc:
+            output = format_changes(changes, args.format, increases_only=args.increases_only)
+            if args.out is not None:
+                write_report(args.out, output + "\n", input_files=(args.baseline, args.candidate))
+        except (ReportError, ReportOutputConflict) as exc:
             print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        except OSError as exc:
+            print(f"Error writing output file: {exc}", file=sys.stderr)
             return 2
         if note:
             print(f"Note: {note}", file=sys.stderr)
-        _print_result(
-            format_changes(changes, args.format, increases_only=args.increases_only),
-            json_output=args.format == "json",
-        )
+        if args.out is None:
+            _print_result(output, json_output=args.format == "json")
         return int(any(c.delta > 0 for c in changes))
 
     if args.command == "check":
@@ -172,7 +179,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.config is not None:
                 config_files += (Path(args.config),)
             try:
-                write_report(Path(args.out), output, input_file=target, config_files=config_files)
+                write_report(
+                    Path(args.out), output, input_files=(target,), config_files=config_files
+                )
             except ReportOutputConflict as exc:
                 print(f"Error: {exc}", file=sys.stderr)
                 return 1

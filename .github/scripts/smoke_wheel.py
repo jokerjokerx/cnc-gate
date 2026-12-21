@@ -111,6 +111,18 @@ def main(executable: Path) -> None:
         }
         decrease = run(0, "compare", "compact.json", "clean.json", *focus)
         assert decrease.stdout == matched_counts.stdout and not decrease.stderr
+
+        result_path = work / "差值 review.json"
+        saved_diff = run(
+            1, "compare", "clean.json", "compact.json", *focus, "--out", result_path.name
+        )
+        assert not saved_diff.stdout and not saved_diff.stderr
+        assert result_path.read_text(encoding="utf-8") == increase.stdout
+        for name in ("clean.json", "compact.json"):
+            original = (work / name).read_bytes()
+            denied = run(2, "compare", "clean.json", "compact.json", *focus, "--out", name)
+            assert "cannot overwrite the input file" in denied.stderr and not denied.stdout
+            assert (work / name).read_bytes() == original
         encoded_fixture.unlink()
 
         link = work / ".cncgate.toml"

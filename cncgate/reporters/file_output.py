@@ -29,8 +29,10 @@ def _same_destination(destination: Path, source: Path) -> bool:
         return False
 
 
-def _protect(destination: Path, input_file: Path, config_files: tuple[Path, ...]) -> None:
-    if _same_destination(destination, input_file):
+def _protect(
+    destination: Path, input_files: tuple[Path, ...], config_files: tuple[Path, ...]
+) -> None:
+    if any(_same_destination(destination, source) for source in input_files):
         raise ReportOutputConflict("Output path cannot overwrite the input file.")
     if any(_same_destination(destination, config) for config in config_files):
         raise ReportOutputConflict("Output path cannot overwrite the config file.")
@@ -54,11 +56,11 @@ def _writable_mode(destination: Path) -> int | None:
 
 
 def write_report(
-    path: Path, text: str, *, input_file: Path, config_files: tuple[Path, ...]
+    path: Path, text: str, *, input_files: tuple[Path, ...], config_files: tuple[Path, ...] = ()
 ) -> None:
     """Write or replace a complete report; leave a valid destination symlink intact."""
     destination = _resolve(path)
-    _protect(destination, input_file, config_files)
+    _protect(destination, input_files, config_files)
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = _writable_mode(destination)
 
@@ -73,5 +75,5 @@ def write_report(
             staged.chmod(mode)
         if _resolve(path) != destination:
             raise OSError("report destination changed before replacement")
-        _protect(destination, input_file, config_files)
+        _protect(destination, input_files, config_files)
         staged.replace(destination)

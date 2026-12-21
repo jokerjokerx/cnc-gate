@@ -122,6 +122,18 @@ in the baseline; `before > 0` means the count of an existing pair rose. Neither 
 which individual findings changed. The JSON keys, recorded-settings checks and exit codes
 are unchanged. Leave the option off to see decreases too. The v0.2.0 wheel does not have this flag.
 
+On the current source branch, save a comparison file without shell redirection:
+
+```bash
+cncgate compare baseline.json candidate.json --require-provenance --format json --out build/comparison.json
+```
+
+`--out` writes UTF-8 instead of printing to stdout. It cannot replace either input report,
+including through a symbolic or hard link. Exit **1** still means a comparison was saved
+and at least one count increased; exit **2** also covers output failures and leaves any
+previous file intact. Use a fresh destination in CI so an older comparison cannot be mistaken
+for this run's result. The published v0.2.0 wheel does not have `compare --out`.
+
 ### Share a smaller comparison report
 
 The current source branch can emit a counts-only JSON report (not yet in the v0.2.0 wheel):
