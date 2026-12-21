@@ -70,6 +70,7 @@ cncgate compare build/quickstart/baseline.json build/quickstart/candidate.json -
 - **1**：至少一项增加，即使其他项减少。
 - **2**：报告无效、无法读取，或两份报告记录的版本、方言、单位、配置指纹不一致。不输出差值，请用相同条件重新检查。
 - 旧报告没有来源字段时仍可比较；标准错误会说明哪份报告来源未知，不影响标准输出和原来的计数退出码。
+- 用 `check --out` 可直接保存 UTF-8 JSON。当前源码也能比较带字节顺序标记（BOM）的 UTF-16 小端或大端归档，例如 PowerShell 用 `Out-File -Encoding Unicode` 保存的报告。已发布的 v0.2.0 只读取 UTF-8 报告（可带 BOM）。
 - 当前源码在普通及严格比较中都会拒绝有重复键的存档 JSON，退出 **2**；请重新生成报告。没有歧义的旧报告仍按上面的规则处理。
 
 若 CI **只接受双方都有且一致的检查条件**，运行

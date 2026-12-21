@@ -78,6 +78,18 @@ def main(executable: Path) -> None:
             "json",
         )
         assert json.loads(matched_counts.stdout) == {"has_increases": False, "changes": []}
+        # A shell/editor may save the same report as BOM-marked UTF-16.
+        (work / "archive-utf16.json").write_text(ordinary.stdout, encoding="utf-16")
+        recoded = run(
+            0,
+            "compare",
+            "compact.json",
+            "archive-utf16.json",
+            "--require-provenance",
+            "--format",
+            "json",
+        )
+        assert recoded.stdout == matched_counts.stdout and not recoded.stderr
         encoded_fixture.unlink()
 
         link = work / ".cncgate.toml"

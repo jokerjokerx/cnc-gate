@@ -99,6 +99,9 @@ does not identify the program or the exact code revision, and is not proof of ma
   profile fingerprints differ. No counts are emitted. Recheck using the same settings.
 - An older report without provenance can still be compared. A note on stderr identifies which
   report lacks provenance; stdout and the count-based exit codes remain unchanged.
+- Use `check --out` to save UTF-8 JSON directly. The current source branch also reads archived
+  JSON saved as UTF-16 with a little- or big-endian BOM (for example, PowerShell
+  `Out-File -Encoding Unicode`). The v0.2.0 wheel requires UTF-8, with or without a BOM.
 - The current source branch rejects duplicate keys in archived JSON with exit **2** in either mode:
   a repeated field can have different meanings for different readers. Regenerate the report;
   unambiguous legacy reports still work as described above.

@@ -1,5 +1,6 @@
 """Report-only comparisons for review and CI; no machine operations."""
 
+import codecs
 import json
 
 import pytest
@@ -113,3 +114,38 @@ def test_unreadable_or_inconsistent_reports_are_not_comparable(tmp_path, capsys,
         assert main(["compare", str(a), str(b), "--format", "json"]) == 2
         output = capsys.readouterr()
         assert str(path) in output.err and not output.out
+
+
+@pytest.mark.parametrize(
+    ("codec", "bom"), [("utf-16-le", codecs.BOM_UTF16_LE), ("utf-16-be", codecs.BOM_UTF16_BE)]
+)
+def test_bom_marked_utf16_archive_preserves_rule_changes(tmp_path, capsys, codec, bom):
+    base = write_report(tmp_path / "base.json", [])
+    candidate = write_report(tmp_path / "candidate.json", [("WARNING", "规则😀")])
+    payload = json.loads(candidate.read_text(encoding="utf-8"))
+    candidate.write_bytes(bom + json.dumps(payload, ensure_ascii=False).encode(codec))
+
+    for old, new, status, delta in ((base, candidate, 1, 1), (candidate, base, 0, -1)):
+        assert main(["compare", str(old), str(new), "--format", "json"]) == status
+        captured = capsys.readouterr()
+        (change,) = json.loads(captured.out)["changes"]
+        assert (change["rule_id"], change["delta"]) == ("规则😀", delta)
+        assert "Provenance unknown" in captured.err
+
+
+@pytest.mark.parametrize("damage", ["no-bom", "truncated", "duplicate-key"])
+def test_invalid_utf16_report_does_not_produce_a_comparison(tmp_path, capsys, damage):
+    good = write_report(tmp_path / "base.json", [])
+    raw = good.read_text(encoding="utf-8")
+    if damage == "duplicate-key":
+        raw = raw.replace('"errors": 0', '"errors": 0, "errors": 0')
+    blob = raw.encode("utf-16-le")
+    if damage != "no-bom":
+        blob = codecs.BOM_UTF16_LE + blob
+    archived = tmp_path / "archive.json"
+    archived.write_bytes(blob[:-1] if damage == "truncated" else blob)
+    assert main(["compare", str(good), str(archived), "--format", "json"]) == 2
+    captured = capsys.readouterr()
+    assert archived.name in captured.err and not captured.out
+    if damage == "duplicate-key":
+        assert "duplicate JSON object key" in captured.err
