@@ -3,6 +3,7 @@
 [![CI](https://github.com/jokerjokerx/cnc-gate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jokerjokerx/cnc-gate/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11%20to%203.14-31688e)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-MIT-187f69)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/jokerjokerx-cnc-gate-hu29e3?v=999fc34774e16c006ffb52f0f976b97f)](https://m8ven.ai/mcp/jokerjokerx-cnc-gate-hu29e3?s=readme)
 [简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
 
 **Lint CNC G-code locally, in CI, or from an MCP client.** The Python CLI has no runtime dependencies. It reads a program and a machine profile, then reports line numbers, rule IDs and machine state.
