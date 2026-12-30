@@ -1,0 +1,4 @@
+[machine]
+dialect = "fanuc"
+safe_z = 50.0
+broken_toml = [unclosed

@@ -1,6 +1,6 @@
 # CNC-Gate · 数控 G 代码静态检查
 
-[English](README.md) · [版本下载](https://github.com/jokerjokerx/cnc-gate/releases) · [反馈漏检或误报](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
+[English](README.md) · [版本下载](https://github.com/jokerjokerx/cnc-gate/releases) · [能力矩阵](docs/capability-matrix.md) · [反馈漏检或误报](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
 
 **起点和终点都在 X390，为什么仍然会超程？** [示例程序](examples/arc_overtravel.nc)从 (390, −20) 逆时针走半圆到 (390, 20)，途中经过 (410, 0)。示例配置的 X 上限是 400 毫米，因此第 5 行超程 10 毫米。
 
@@ -47,9 +47,11 @@ python -m pip install ".[mcp]"
 cncgate-mcp
 ```
 
-MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fix`，分别用于诊断、汇总模拟结果和查看指定行建议。仅连接可信客户端。
+MCP 通过标准输入输出提供 `validate`、`simulate_trace` 和 `suggest_fix`，分别用于静态诊断、汇总模拟估算和查看指定行建议。MCP 模式通过预注册的 `profile_id`（默认 `builtin_example`）选择配置，禁用直接传入 `config_path`（返回 `ERR_MCP_CONFIG_PATH_FORBIDDEN`）以防止本地路径探测；仅连接可信客户端。CLI `check` 现支持可选 `--report-version 2`（输出 `run_status`、`gate_decision`、`coverage` 等）和 `--require-profile`（要求显式或当前目录 `.cncgate.toml`）；`compare --match findings` 支持对完整报告做归一化锚点级对比；`cncgate batch <manifest.toml> --out-dir <dir>` 支持有界项目清单批量静态检查与策略门控（参见 `docs/ci-batch-policy.md`）；`cncgate rules` 可列出内置规则包，`cncgate view <index.json> --out <review.html>` 可生成离线无脚本 HTML 审阅视图。另见 [10 分钟离线快速上手](docs/quickstart-10min.zh-CN.md) 与 [试点评估协议](docs/trial-protocol.md)。
 
 ### 比较修改前后的两份报告
+
+> **0.3.0rc1 本地候选**：公开仓库的徽章不代表此未发布构建已通过。使用[候选版快速上手](docs/quickstart-10min.zh-CN.md)；证据和隐私限制见 [release-evidence](docs/release-evidence.md) 与 [privacy](docs/privacy.md)。
 
 **五分钟走通报告流程（需 0.2.0 或更新版本）。** 原版 v0.1.0 不包含 `profile`、`compare`。按上面步骤从源码安装，或安装 [v0.2.1 的 wheel](https://github.com/jokerjokerx/cnc-gate/releases/tag/v0.2.1)。在仓库根目录执行以下命令，预览配置并在 Git 忽略的 `build/` 下生成、比较两份 JSON 报告。不会修改输入文件。
 
@@ -97,13 +99,13 @@ CI 每次应使用新路径，避免把旧结果误当成本次输出。已发�
 
 [用两份归档走一遍离线审查](docs/offline-review-handoff.md)，不需要程序或配置。
 
-0.2.1 版支持仅输出计数的 JSON（已发布的 v0.2.0 不含此选项）：
+旧 v1 报告支持仅输出计数的 JSON（仅比较计数变化，不证明完整执行、覆盖率或诊断身份）：
 
 ```bash
 cncgate check program.nc --format json --counts-only --out shareable-counts.json
 ```
 
-精简报告去掉源码、诊断文字、行号、路径、坐标和状态快照，保留计数、严重级别、规则编号、检查退出码，以及工具版本、方言、单位和配置指纹。检查条件匹配时，可与普通 JSON 做严格比较。它不等同于匿名化，分享前仍应核对保留的信息；普通 JSON 和 SARIF 可能含源码或路径。`--counts-only` 只能配合 `--format json`，格式组合无效时退出 2，不写报告。
+精简报告去掉源码、诊断文字、行号、路径、坐标和状态快照，保留计数、严重级别、规则编号、检查退出码，以及工具版本、方言、单位和配置指纹。检查条件匹配时，可与普通 JSON 做严格比较。它不等同于匿名化，分享前仍应核对保留的信息；普通 JSON 和 SARIF 可能含源码或路径。`--counts-only` 只能配合 `--format json`，格式组合无效时退出 2，不写报告。新 v2 脱敏摘要还会去掉配置、输入、包源码指纹及私有 profile ID，不能作为严格比较的完整本地报告。脱敏不等于匿名化。
 
 ### 不提供程序，先核对配置
 
@@ -118,7 +120,15 @@ cncgate profile --config .cncgate.toml --dialect grbl --format json
 
 ## 适用范围
 
+- 完整功能边界、前置条件与未建模域清单见[能力矩阵](docs/capability-matrix.md)及机器可读清单 [capability.csv](docs/capability.csv)。
 - 默认读取当前目录的 [.cncgate.toml](.cncgate.toml)。请先核验机床限位、安全高度、参考点、刀具和工件偏移。
-- 五种方言共享部分语义，未完整模拟各控制器。支持圆弧极值、旋转轴限位、G92 偏移、G28 中间点和 G17 平面下的 G81 等检查。
-- G43 查表、G54.1、G82 至 G89、G93、G95 等未建模指令会报错。详见[模拟范围](README.md#simulation-scope)。
+- 五种方言共享同一已验证子集（各方言少量语法差异见能力矩阵），未完整模拟各控制器，不构成控制器等效性保证。支持圆弧极值、旋转轴限位、G92 偏移、G28 中间点和 G17 平面下、限定条件内的 G81/G82/G83 循环等检查。
+- G43 查表、G54.1、G84 至 G89、G93、G95 等未建模指令会报错；夹具/毛坯/3D 碰撞体、控制器宏与表达式、加减速动力学、精确刀补轨迹与任意 M 代码均未建模。详见[能力矩阵](docs/capability-matrix.md)与[模拟范围](README.md#simulation-scope)。
+- 英文主页上的 M8ven 徽章仅反映第三方目录元数据，不构成质量、碰撞检测或上机安全认证。
 - 反馈问题时请提供脱敏的最小示例、方言、相关配置和预期坐标，不要上传生产图纸或客户程序。
+
+## MCP 与隐私
+
+MCP 通过本地 stdio 与调用端通信。提供程序的调用端可获知原文和工具响应；如接入云端模型，处理与保留取决于对应客户端和服务。CNC-Gate 不提供托管认证、限流或数据保留服务。详见[隐私政策](docs/privacy.md)；提交任何报告前，请人工核对保留字段。
+
+候选版工件和实测记录请遵循[发布证据流程](docs/release-evidence.md)，不要用历史签收代替新版本证据。

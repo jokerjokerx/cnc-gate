@@ -1,0 +1,27 @@
+{
+  "schema_version": 2,
+  "status": "PENDING_INTEGRATED_CANDIDATE_EVIDENCE",
+  "candidate_version": "0.3.0rc1",
+  "candidate_evidence": null,
+  "baseline_commit": "725e8831e29cb52796f165487e00446089553c2e",
+  "historical_manifest": {
+    "path": "release-evidence/manifest.v1.historical.json",
+    "sha256": "e0258143ccf6e2b8e64bdbfd22b307ca607c72bd396b71334f11992d8bf11fc9",
+    "status": "HISTORICAL_ONLY",
+    "observed_baseline_mismatches": [
+      {
+        "path": "release-evidence/QA/execution-matrix.json",
+        "historical_sha256": "e1544a2cceb73de123187cb69e8b8de14e9b76b3ae7bbd5dda021fbf4ef1eb4d",
+        "observed_at_base_sha256": "6fff0e6051d70c6a8665d8dc76dfb77ddd6f9772497babe2bc2dd14b76d97f56"
+      },
+      {
+        "path": "release-evidence/DX/performance.csv",
+        "historical_sha256": "4f87d301b71e0ca2c17750da66d133b7617f8221bf5c66f8080e758cf1c22701",
+        "observed_at_base_sha256": "951f42afdf1731fc02974db12ff94fcd3e974dc419e6f824535b98f28dab0517"
+      }
+    ],
+    "checked_entries": 20,
+    "matching_entries": 18
+  },
+  "instructions": "Generate new evidence with scripts/release_evidence.py build from the final clean candidate commit; verify the same commit and evidence directory. This file is a pending record, not independent sign-off."
+}

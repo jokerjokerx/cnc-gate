@@ -1,0 +1,12 @@
+(Reformatted post output with blank lines and renumbered N-blocks)
+
+N100 G90 G21 G17
+N110 G54
+N120 T1 M06
+N130 S8000 M03
+
+N140 G00 X0.0 Y0.0 Z50.0
+N150 G01 X50.0 Y25.0 F400.0
+N160 G00 Z50.0
+N170 M05
+N180 M30

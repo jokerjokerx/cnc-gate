@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "CNC-Gate",
+          "version": "0.2.1",
+          "informationUri": "https://github.com/jokerjokerx/cnc-gate"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "ERR_SOFT_LIMIT_EXCEEDED",
+          "level": "error",
+          "message": {
+            "text": "X-axis position 410.000 (arc max) exceeds soft limits [-400.0, 400.0]. Suggestion: Adjust X coordinate or work offset (G54) within [-400.0, 400.0]."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "arc_overtravel.nc"
+                },
+                "region": {
+                  "startLine": 5
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+[policy]
+policy_version = "v0.5-trial"
+fail_on_errors = true
+fail_on_new_findings = true
+fail_on_modified_findings = true
+fail_on_ambiguous = true
+require_full_coverage = true
+allow_warnings = false

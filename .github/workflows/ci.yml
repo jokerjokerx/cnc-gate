@@ -57,7 +57,12 @@ jobs:
           python -c "import json; d=json.load(open('arc.json')); assert d['summary']['envelope']['max']['x']==410 and d['diagnostics'][0]['line']==5"
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    # RC tags still run the complete test job; their audited assets are
+    # published manually as GitHub pre-releases, never as stable releases.
+    if: >-
+      (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc'))
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && !contains(inputs.tag, 'rc'))
     needs: test
     env:
       VERSION_TAG: ${{ inputs.tag || github.ref_name }}

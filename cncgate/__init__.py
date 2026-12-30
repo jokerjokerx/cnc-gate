@@ -1,3 +1,3 @@
-"""CNC-Gate: Headless CLI static safety, cutter compensation, and travel-limit validator for CNC G-code."""
+"""CNC-Gate: Local static G-code lint and offline CAM postprocessor review."""
 
-__version__ = "0.2.1"
+__version__ = "0.3.0rc1"

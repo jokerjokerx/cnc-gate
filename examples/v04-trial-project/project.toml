@@ -1,0 +1,15 @@
+[project]
+schema = 1
+name = "v04-trial-project"
+dialect = "fanuc"
+profile = ".cncgate.toml"
+require_profile = true
+
+[[cases]]
+case_id = "clean_part"
+candidate = "programs/clean_part.nc"
+
+[[cases]]
+case_id = "swapped_finding"
+candidate = "programs/swapped_candidate.nc"
+baseline_report = "baselines/rc1/swapped_baseline.json"

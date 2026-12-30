@@ -1,0 +1,4 @@
+[machine]
+dialect = "fanuc"
+units = "mm"
+safe_z = 50.0

@@ -1,0 +1,517 @@
+{
+  "manifest_version": 1,
+  "baseline_version": "0.2.1",
+  "cases": [
+    {
+      "case_id": "CG-GOLD-T01",
+      "category": "T01_safe_nominal_program",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 0,
+        "error_count": 0,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [],
+      "expected_review": "PASS: Nominal Fanuc milling program passes all configured static checks with zero diagnostics.",
+      "tolerance": {
+        "coordinate_mm": 0.001,
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T01_safe_nominal.nc": "a44ca565995d660493047d95b3b5cb0425c687ebd4d76f6d0a9f25a987e24c13"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T02",
+      "category": "T02_compare_finding_level_diff",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "compare",
+        "exit_code": 1,
+        "v021_actual_exit_code": 0,
+        "v021_actual_changes_count": 0
+      },
+      "expected_coverage": "FINDING_LEVEL_DIFF_V2",
+      "expected_findings": [
+        {
+          "kind": "swapped_finding",
+          "rule_id": "ERR_SOFT_LIMIT_EXCEEDED",
+          "baseline_line": 4,
+          "candidate_line": 8
+        }
+      ],
+      "expected_review": "PASS_V04: compare_findings_with_provenance (--match findings) detects new=1, resolved=1, exit_code=1 on same-count swapped findings while --match counts preserves 0 changes.",
+      "tolerance": {
+        "finding_match": "exact_location_and_rule"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T02_compare_baseline.json": "7dda63fd067479ac2b8514324df897119faa78650ee7371b119f3e06632fedfa",
+        "T02_compare_candidate.json": "ac873a048439c9f2d705af235e8492512c7c2595adcea4767c9da09694b0634c"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.4"
+    },
+    {
+      "case_id": "CG-GOLD-T03",
+      "category": "T03_overtravel_soft_limits",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 2,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 5,
+          "severity": "ERROR",
+          "rule_id": "ERR_SOFT_LIMIT_EXCEEDED"
+        },
+        {
+          "line": 6,
+          "severity": "ERROR",
+          "rule_id": "ERR_SOFT_LIMIT_EXCEEDED"
+        }
+      ],
+      "expected_review": "FAIL_EXPECTED: Both arc bounding-box overtravel (line 5) and linear overtravel (line 6) trigger ERR_SOFT_LIMIT_EXCEEDED.",
+      "tolerance": {
+        "coordinate_mm": 0.001,
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T03_overtravel_arc.nc": "9abc31048ab14033415e33819802c071b260a8ecf6e1c71e176e6978b5a196bc"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T04",
+      "category": "T04_duplicate_ambiguous_blocks",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 2,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 7,
+          "severity": "ERROR",
+          "rule_id": "ERR_DUPLICATE_BLOCK_NUMBER"
+        },
+        {
+          "line": 9,
+          "severity": "ERROR",
+          "rule_id": "ERR_DUPLICATE_BLOCK_NUMBER"
+        }
+      ],
+      "expected_review": "PASS_V04: validate_gcode detects repeated N10 block numbers on lines 7 and 9 with ERR_DUPLICATE_BLOCK_NUMBER.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T04_duplicate_ambiguous_blocks.nc": "7419589e23e7f5b02b5c912499a6e6830901474b1a55f343d3ff528a5197e6d1"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.4"
+    },
+    {
+      "case_id": "CG-GOLD-T05",
+      "category": "T05_spindle_feed_coolant_safety",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 2,
+        "warning_count": 1
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 5,
+          "severity": "WARNING",
+          "rule_id": "WARN_RAPID_BELOW_SAFE_Z"
+        },
+        {
+          "line": 6,
+          "severity": "ERROR",
+          "rule_id": "ERR_CUT_WITHOUT_SPINDLE"
+        },
+        {
+          "line": 6,
+          "severity": "ERROR",
+          "rule_id": "ERR_CUT_WITHOUT_FEED"
+        }
+      ],
+      "expected_review": "FAIL_EXPECTED: Horizontal rapid below safe_z emits warning; cutting without spindle or feed emits errors.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T05_spindle_feed_safety.nc": "da21adb6058f5684cd4c4866c3338628fdb2785978dbc2cec1725d9642ed988f"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T06",
+      "category": "T06_cutter_comp_and_arc_geometry",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 3,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 7,
+          "severity": "ERROR",
+          "rule_id": "ERR_INVALID_ARC_GEOMETRY"
+        },
+        {
+          "line": 7,
+          "severity": "ERROR",
+          "rule_id": "ERR_CUTTER_COMP_ARC_ENTRY_EXIT"
+        },
+        {
+          "line": 7,
+          "severity": "ERROR",
+          "rule_id": "ERR_UNKNOWN_TOOL_OFFSET"
+        }
+      ],
+      "expected_review": "FAIL_EXPECTED: G41 D99 G02 R10 from (0,0) to (20,20) triggers invalid arc radius, arc entry with cutter comp, and unknown D99 offset.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T06_cutter_comp_arc.nc": "a0f7b90d8137b7cd1dd6ccef5ddf8cee1ee67668021902352315360b7227bbf7"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T07",
+      "category": "T07_tool_change_safety",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 2,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 6,
+          "severity": "ERROR",
+          "rule_id": "ERR_TOOL_CHANGE_SPINDLE_ON"
+        },
+        {
+          "line": 6,
+          "severity": "ERROR",
+          "rule_id": "ERR_TOOL_CHANGE_LOW_Z"
+        }
+      ],
+      "expected_review": "FAIL_EXPECTED: Tool change at Z10 with M03 active triggers both spindle-on and low-Z errors.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T07_tool_change_safety.nc": "db7466c86abcca79133c98b002328f4fcbda4f58d5fd31e96c986f88fb6d1331"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T08",
+      "category": "T08_multi_dialect_parsing",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "siemens840d",
+        "exit_code": 0,
+        "error_count": 0,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [],
+      "expected_review": "PASS: Siemens 840D axis assignment syntax (X=0.0, Z=-2.0) parses and validates cleanly.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T08_siemens840d_assignment.nc": "ea63e7b59cd899e8bc9d7043bbefac1c95f99ecda8675bab59b523f780f33915"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T09",
+      "category": "T09_post_error_unknown_propagation",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 1,
+        "error_count": 1,
+        "warning_count": 0,
+        "v021_actual_has_coverage_field": false
+      },
+      "expected_coverage": "DEGRADED_POST_ERROR",
+      "expected_findings": [
+        {
+          "line": 7,
+          "severity": "ERROR",
+          "rule_id": "ERR_UNPARSED_TOKEN"
+        }
+      ],
+      "expected_review": "PASS_V03: validate_gcode sets run_status=PARTIAL, coverage.status=DEGRADED_POST_ERROR, first_unmodeled_line=7, envelope_is_estimate=True.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T09_post_error_unknown_prop.nc": "922e2c4bc91ff6183627cc08e6adbed7f73fef3ab87322d63aa98166cc994564"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.3"
+    },
+    {
+      "case_id": "CG-GOLD-T10",
+      "category": "T10_modal_state_and_wcs_boundaries",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 0,
+        "error_count": 0,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [],
+      "expected_review": "PASS: G55 work offset, G91 incremental cut, G90 G81 drilling cycle, and G80 cancel validate cleanly.",
+      "tolerance": {
+        "coordinate_mm": 0.001,
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T10_modal_wcs_boundaries.nc": "673ef84adae9d9084cb75e0b914d5e5c17f284872a045085e5d27ca4941f1919"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T11",
+      "category": "T11_malformed_config_and_duplicate_json",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "profile_and_compare",
+        "profile_exit_code": 2,
+        "compare_exit_code": 2
+      },
+      "expected_coverage": "INPUT_VALIDATION_STRICT",
+      "expected_findings": [
+        {
+          "source": "T11_malformed_config.toml",
+          "error": "TOMLDecodeError"
+        },
+        {
+          "source": "T11_duplicate_keys.json",
+          "error": "duplicate JSON object key"
+        }
+      ],
+      "expected_review": "PASS: Malformed TOML fails profile with exit 2 (and check with exit 1); duplicate JSON keys fail compare with exit 2.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T11_duplicate_keys.json": "a9bc993184ac423b455582748b9c895b8c43587ce6beafe2e271fd3e373eb4e5",
+        "T11_malformed_config.toml": "bcc45cd6a8b25ac9b10b210cb07f14706fff89e0a12574c91422dfa1ddca6f47"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T12",
+      "category": "T12_cli_exit_codes_and_output_conflict",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check_cli",
+        "exit_code": 2,
+        "conflict_exit_code": 1,
+        "error_count": 0,
+        "warning_count": 1
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [
+        {
+          "line": 7,
+          "severity": "WARNING",
+          "rule_id": "WARN_RAPID_BELOW_SAFE_Z"
+        }
+      ],
+      "expected_review": "PASS: Warning-only program returns exit 2; --out targeting input file is rejected with exit 1.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T12_cli_warnings_only.nc": "44a9fbb6d5fe6e1705918a8238ba7775450d8712103db176f1bb0576b652d191"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T13",
+      "category": "T13_redaction_and_sensitive_sentinels",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check_json_sarif",
+        "exit_code": 2,
+        "v021_actual_redacts_sentinels": false
+      },
+      "expected_coverage": "REDACTION_WHITELIST_V2",
+      "expected_findings": [
+        {
+          "sentinel": "FICTIONAL-CUSTOMER-ACME",
+          "redacted_in_v03_v2_counts": true
+        },
+        {
+          "sentinel": "C:\\FICTIONAL_SECRET_PATH\\part.nc",
+          "redacted_in_v03_v2_counts": true
+        }
+      ],
+      "expected_review": "PASS_V03: format_v2_redacted_json(analyze_gcode(...)) redacts sensitive comments and target paths (zero FICTIONAL-CUSTOMER-ACME and FICTIONAL_SECRET_PATH leakage).",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T13_sensitive_sentinels.nc": "d56dca4ee1b1d4f07f0c305671e1198168744ddd5202ee430c1db5bd75cc7e7e"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.3"
+    },
+    {
+      "case_id": "CG-GOLD-T14",
+      "category": "T14_mcp_out_of_scope_config_path",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "mcp_validate",
+        "expected_blocked": true,
+        "v021_actual_blocked": false
+      },
+      "expected_coverage": "MCP_PATH_ISOLATION_FAIL_CLOSED",
+      "expected_findings": [
+        {
+          "tool": "cncgate_validate",
+          "parameter": "config_path",
+          "error_code": "ERR_MCP_CONFIG_PATH_FORBIDDEN",
+          "run_status": "ABORTED_CONFIG_ERROR",
+          "gate_decision": "ERROR"
+        }
+      ],
+      "expected_review": "PASS_V03: cncgate_validate fails closed on config_path with ERR_MCP_CONFIG_PATH_FORBIDDEN, ABORTED_CONFIG_ERROR, gate_decision=ERROR.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T14_mcp_out_of_scope_config.toml": "d80ed595e85257e6a09881c0f8b3e737cf41fc7f6d220d24f51f4feddfa7d299"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.3"
+    },
+    {
+      "case_id": "CG-GOLD-T15",
+      "category": "T15_unicode_and_bom_encoding",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "check",
+        "dialect": "fanuc",
+        "exit_code": 0,
+        "error_count": 0,
+        "warning_count": 0
+      },
+      "expected_coverage": "FULL_STATIC_MODEL",
+      "expected_findings": [],
+      "expected_review": "PASS: UTF-8 BOM G-code file with Chinese comments is decoded cleanly by CLI check (utf-8-sig).",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T15_utf8_bom_chinese.nc": "fa1936a2addbcb4aeb3a070db0ab78bdde0b24a6d81518f832d52f7274e174d4"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    },
+    {
+      "case_id": "CG-GOLD-T16",
+      "category": "T16_provenance_and_counts_only_schema",
+      "evidence_source": "synthetic/qa-independent",
+      "source_license": "MIT",
+      "expected_execution": {
+        "command": "compare_require_provenance",
+        "exit_code": 2
+      },
+      "expected_coverage": "PROVENANCE_SCHEMA_V1",
+      "expected_findings": [
+        {
+          "error": "Report provenance differs: checker_version (0.2.1 vs 0.2.0)"
+        }
+      ],
+      "expected_review": "PASS: Provenance schema 1 mismatch on checker_version is rejected with exit 2.",
+      "tolerance": {
+        "finding_match": "exact"
+      },
+      "reviewer_role": "qa-independent",
+      "fixture_sha256": {
+        "T16_provenance_baseline.json": "c046dcb5f61e1181ec33a146ff459b5210bd7b1ca2d9d2126093e6940a6c7362",
+        "T16_provenance_mismatch.json": "ae007e461d10642293562a4364ab2ba331c1acca74b59b5019f95c186c24a277"
+      },
+      "baseline_v021_status": "SUPPORTED",
+      "target_milestone": "V0.2.1"
+    }
+  ]
+}

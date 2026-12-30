@@ -1,0 +1,10 @@
+[project]
+schema = 1
+name = "v05-trial-template"
+dialect = "fanuc"
+profile = ".cncgate.toml"
+require_profile = true
+
+[[cases]]
+case_id = "sample_part"
+candidate = "part.nc"

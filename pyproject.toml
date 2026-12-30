@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cnc-gate"
-version = "0.2.1"
-description = "Headless CLI static safety, cutter compensation, and travel-limit validator for CNC G-code with built-in MCP Server"
+version = "0.3.0rc1"
+description = "Local static CNC G-code lint and offline CAM postprocessor review CLI with optional MCP server"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -33,7 +33,7 @@ Issues = "https://github.com/jokerjokerx/cnc-gate/issues"
 Releases = "https://github.com/jokerjokerx/cnc-gate/releases"
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.0.0"]
+mcp = ["mcp>=1.30.0,<3"]
 dev = ["pytest>=8.0.0", "ruff>=0.4.0"]
 
 [project.scripts]

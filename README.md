@@ -4,9 +4,14 @@
 [![Python](https://img.shields.io/badge/Python-3.11%20to%203.14-31688e)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-MIT-187f69)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/jokerjokerx-cnc-gate-hu29e3?v=999fc34774e16c006ffb52f0f976b97f)](https://m8ven.ai/mcp/jokerjokerx-cnc-gate-hu29e3?s=readme)
-[简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
+[简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Capability Matrix](docs/capability-matrix.md) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
 
-**Lint CNC G-code locally, in CI, or from an MCP client.** The Python CLI has no runtime dependencies. It reads a program and a machine profile, then reports line numbers, rule IDs and machine state.
+> [!NOTE]
+> The M8ven badge above reflects third-party directory metadata only and is **not** a quality, physical-collision, or machine-safety certification.
+
+> **0.3.0rc1 local candidate:** the badges refer to the existing public repository, not this unpublished build. See the [candidate quickstart](docs/quickstart-10min.md), [evidence procedure](docs/release-evidence.md), and [privacy policy](docs/privacy.md).
+
+**Review CNC G-code and CAM postprocessor changes locally, in CI, or from an MCP client.** The Python CLI has no runtime dependencies. It reads a program and a machine profile, then reports line numbers, rule IDs and machine state.
 
 ![Arc endpoints at X390, peak X410, machine limit X400](docs/arc-limit.svg)
 
@@ -35,7 +40,7 @@ Try [the passing fixture](examples/safe_part.nc) for exit code 0. The [multi-err
 ## What it checks
 
 - **Travel** — linear and rotary endpoints, planar arc extrema, helical moves, multi-turn arcs, work offsets and G28 intermediate points.
-- **Machining state** — spindle and feed, tool changes, horizontal rapid moves below the configured height, G81 drilling and selected cutter compensation errors.
+- **Machining state** — spindle and feed, tool changes, horizontal rapid moves below the configured height, modeled G81/G82/G83 drilling cycles and selected cutter compensation errors (subject to the capability matrix).
 - **Program structure** — conflicting modal commands, duplicate coordinates, invalid arc geometry and unsupported operations.
 
 ## Automate a check
@@ -57,9 +62,9 @@ report is kept and its destination is updated; replacing a hardlinked report nam
 rewrite the other names. Report output cannot replace any input or configuration alias.
 
 The second command writes a **SARIF** report and intentionally exits **1**. For `check`:
-- **0**: the configured static checks reported no diagnostics, not a safety certification.
-- **1**: at least one error was reported, **or** an input/config/output operation failed.
-- **2**: the report contains warnings only. Invalid command-line arguments can also exit 2 without a report.
+- **0**: the configured static checks completed without diagnostics, not a safety certification.
+- **1**: at least one error was reported, **or** input/config/output/analysis budget handling failed. Exceeding the raw file input cap is rejected before a new report is written; a previous output is preserved.
+- **2**: warnings only or incomplete analysis requiring review. Invalid command-line arguments can also exit 2 without a report. For evidence-bearing workflows inspect Report v2 run status and coverage.
 
 In CI, preserve stderr and [verify the report from this run before comparing](docs/ci-report-comparison.md);
 an exit code alone does not tell you whether a report was generated. SARIF is for code-scanning
@@ -139,7 +144,7 @@ for this run's result. The published v0.2.0 wheel does not have `compare --out`.
 
 [Try the two-file offline reviewer handoff](docs/offline-review-handoff.md) without any program or configuration.
 
-CNC-Gate 0.2.1 can emit a counts-only JSON report:
+The legacy v1 report can emit a counts-only JSON summary (this is a count delta, not an execution/coverage or finding-identity gate):
 
 ```bash
 cncgate check program.nc --format json --counts-only --out shareable-counts.json
@@ -150,7 +155,7 @@ snapshots. It retains counts, severity and rule IDs, the check exit code, and pr
 version, dialect, units and the configuration fingerprint). Strict comparisons work with these
 reports and ordinary JSON when recorded settings match. The reduced report is not anonymous; review
 what it retains before sharing. Ordinary JSON and SARIF can still contain source or path details.
-`--counts-only` requires `--format json`; invalid combinations exit 2 without writing a report.
+`--counts-only` requires `--format json`; invalid combinations exit 2 without writing a report. In Report v2, redacted summaries additionally omit private profile and input/config/package fingerprints. Use full local v2 reports for strict comparison. A redacted result is not anonymous.
 
 ## Configuration (`.cncgate.toml`)
 
@@ -195,20 +200,20 @@ strict_cutter_comp = true
 
 ## Simulation scope
 
-The dialect switch selects a shared subset with Siemens numeric assignment parsing. Offset and cycle tests use the [LinuxCNC G-code reference](https://linuxcnc.org/docs/stable/html/gcode/g-code.html). Check controller-specific behavior independently.
+See the [Capability Matrix](docs/capability-matrix.md) and machine-readable [capability.csv](docs/capability.csv) for the full feature-by-feature inventory. The dialect switch selects a shared subset, with the small syntax differences listed in the matrix. Offset and cycle tests use the [LinuxCNC G-code reference](https://linuxcnc.org/docs/stable/html/gcode/g-code.html). Check controller-specific behavior independently.
 
 - Coordinates start at X/Y/A/B zero and Z equal to safe_z. The default feed mode is G94. Time estimates cover modeled feed paths only.
 - The current working directory supplies .cncgate.toml unless an explicit path is passed. XYZ work offsets use machine units. G54 through G59 default to zero. G59.1 through G59.3 need explicit entries with quoted keys such as "G59.3" under [work_offsets].
 - G92 stores XYZAB offsets. G92.1 clears them, G92.2 suspends them, and G92.3 restores them within one validation. State from earlier programs is unavailable.
 - G28 checks the programmed intermediate point with offsets and then the selected machine reference axes. Define x, y, z, a and b in [reference]. Unspecified X/Y/A/B default to zero and Z defaults to tool_change_z. Confirm these assumptions on your machine.
-- G43.1 sets linear dynamic offsets and G49 cancels them. G53 uses absolute machine coordinates. G17 G81 supports G98/G99, inherited depths and positive integer L repeats. Repeat extrema and feed distance are calculated without expanding every hole.
-- Recognized operations outside this model, including G43 table lookup, G54.1, G82 through G89, G93 and G95, return ERR_UNSUPPORTED_GCODE. Unknown codes, ambiguous blocks and missing extended offsets also block validation. The report skips blocks rejected by syntax checks. After an error, subsequent positions are estimates.
+- G43.1 sets linear dynamic offsets and G49 cancels them. G53 uses absolute machine coordinates. Modeled G17 G81/G82/G83 cycles support G98/G99, inherited depths and positive integer L repeats within the limits documented in the capability matrix. Repeat extrema and feed distance are calculated without expanding every hole.
+- Recognized operations outside this model, including G43 table lookup, G54.1, G84 through G89, G93 and G95, return ERR_UNSUPPORTED_GCODE. Unknown codes, ambiguous blocks and missing extended offsets also block validation. The report skips blocks rejected by syntax checks. After an error, subsequent positions are estimates.
 - This tool does not model fixtures, stock, controller macros, arbitrary M codes, acceleration, exact compensated tool paths or collision volumes. The envelope summarizes XYZ. Rotary limits are checked separately. Review the configured offsets and verify paths independently.
 
 
 ## MCP Server
 
-Install the optional SDK from the project root and start the server over stdio. Use a trusted local client and a verified machine configuration.
+Install the optional SDK from the project root and start the server over stdio. Use a trusted local client and a reviewed configuration. See the [Privacy policy](docs/privacy.md) before supplying any program or sharing a report. The local server does not supply a hosted authentication, rate-limit or retention service.
 
 ```bash
 python -m pip install ".[mcp]"
@@ -216,9 +221,11 @@ cncgate-mcp
 ```
 
 Exposed tools:
-- `validate(gcode, dialect, config_path)`
-- `simulate_trace(gcode, dialect, config_path)`
-- `suggest_fix(gcode, line_number, dialect, config_path)`
+- `validate(gcode, dialect, profile_id, config_path)`
+- `simulate_trace(gcode, dialect, profile_id, config_path)`
+- `suggest_fix(gcode, line_number, dialect, profile_id, config_path)`
+
+MCP calls select from pre-registered profiles via `profile_id` (default `builtin_example`). Passing `config_path` is disabled in MCP mode (`ERR_MCP_CONFIG_PATH_FORBIDDEN`) so untrusted callers cannot probe local filesystem paths. For CLI runs, `--report-version 2` emits opt-in Report v2 JSON (including `run_status`, `gate_decision`, `coverage`, and `effective_profile`), `--require-profile` requires an explicit or working-directory `.cncgate.toml`, `compare --match findings` compares normalized finding anchors across full reports, `cncgate batch <manifest.toml> --out-dir <dir>` runs bounded multi-program validation and CI policy gating (see `docs/ci-batch-policy.md`), `cncgate rules` lists built-in rule packs, and `cncgate view <index.json> --out <review.html>` renders a script-free HTML review aid. See [10-minute offline quickstart](docs/quickstart-10min.md) and [pilot trial protocol](docs/trial-protocol.md).
 
 ## Reviewing something other than G-code?
 
@@ -235,6 +242,8 @@ pytest -v
 ruff check .
 ruff format --check .
 ```
+
+For local prerelease evidence, follow [the release-evidence procedure](docs/release-evidence.md). A historical result is not approval for a new candidate.
 
 ## Contributing
 
