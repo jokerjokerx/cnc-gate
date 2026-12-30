@@ -1,15 +1,24 @@
-## CNC-Gate v0.2.1
+## CNC-Gate v0.3.0rc1 — release candidate / 预发布候选
 
-Compare two saved reports offline, even when their overall error totals are equal.
+This is an independently reviewed **pre-release**, not a stable release or a machine/controller safety certification. CNC-Gate performs local, static G-code and CAM postprocessor review; do not run the bundled synthetic fixtures on equipment.
 
-- `cncgate compare baseline.json candidate.json --require-provenance --increases-only --format json --out review.json` saves only growing rule counts; it refuses to overwrite either input. Exit 1 means at least one count increased, not a failed write.
-- `check --format json --counts-only` exports shareable counts and settings without source lines, positions, or paths. Review the retained fields before sharing.
-- `compare` reads BOM-marked UTF-16 and rejects duplicate JSON keys. A failed report write preserves the previous output.
+### What's improved
 
-**Install:** download `cnc_gate-0.2.1-py3-none-any.whl` from Assets, verify it against `SHA256SUMS`, then run `python -m pip install --no-index --no-deps ./cnc_gate-0.2.1-py3-none-any.whl`. Python 3.11+; no runtime dependency for the CLI. `cncgate --version` should print `cncgate 0.2.1`.
+- Fail closed on unknown, incomplete or inconsistent analysis and comparison evidence; distinguish count deltas from individual finding changes.
+- Bound source admission and diagnostic generation. Output budget exhaustion has a nonpassing execution status; raw-file admission failures leave existing output untouched.
+- Three local MCP tools with explicit readonly/non-destructive hints and reduced default responses; private raw text, modal snapshots and configuration/input/package fingerprints are excluded. Optional MCP requires its SDK; computed results may still be sensitive.
+- Full local Report v2 evidence and redacted summaries serve distinct purposes. Shared evidence indexes validate schema, not artifact authenticity. The versioned synthetic demo and offline batch review are included.
+- Historical workstation logs are excluded from the candidate artifacts; fixed historical Git references remain. New artifact checksums accompany this release.
 
-**Archive migration / 归档迁移:** comparisons between reports recording different checker versions exit **2**, even outside strict mode. Preserve old pairs. To compare after upgrading, regenerate both reports with the same new checker and settings. 保留旧归档，升级后用同一新版本和相同配置重新生成两份报告，不要改写来源字段。
+### Install / 安装
 
-[Two-file example / 双报告示例](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/docs/offline-review-handoff.md) · [Full changelog](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/CHANGELOG.md) · [简体中文](https://github.com/jokerjokerx/cnc-gate/blob/v0.2.1/README.zh-CN.md)
+Download the wheel and SHA256SUMS from the release assets and verify the matching digest before installation:
 
-The examples are for static software tests only, not for use on machinery.
+```sh
+python -m pip install --no-index --no-deps ./cnc_gate-0.3.0rc1-py3-none-any.whl
+cncgate --version
+```
+
+Python 3.11 or newer; the CLI has no runtime dependencies. The source distribution and a [Chinese quickstart](docs/quickstart-10min.zh-CN.md) are provided. The candidate is not a replacement for controller-equivalence testing or physical machining approval.
+
+**迁移提醒：** 保留旧版归档，升级后用同一检查器版本、配置和源码身份重新生成两侧报告；不要修改历史来源字段强行通过比较。该版仅为预发布静态软件候选，未进行真实机床安全认证。

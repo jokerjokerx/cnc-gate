@@ -3,6 +3,12 @@
 set -euo pipefail
 
 tag="${1:?version tag required}"
+# Stable automatic publication only. A release candidate must be explicitly
+# published as a pre-release using its independently verified artifacts.
+if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Automatic publication is restricted to stable vMAJOR.MINOR.PATCH tags; no release write attempted." >&2
+  exit 2
+fi
 wheel="cnc_gate-${tag#v}-py3-none-any.whl"
 sdist="cnc_gate-${tag#v}.tar.gz"
 verify_dir="$(mktemp -d)"
