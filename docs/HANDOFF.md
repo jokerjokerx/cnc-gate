@@ -1,4 +1,8 @@
 # CNC-Gate 工程交接与接手指南（HANDOFF）
+> 历史工作单记录（仅作追溯；不构成 0.3.0rc1 候选签收）。完整原件见固定基线提交 `725e8831e29cb52796f165487e00446089553c2e`。
+
+
+> 当前候选不复制历史 QA/DX/MCP 原始工作站日志；历史相对路径及 Git 内容哈希见 `release-evidence/HISTORICAL-RECORDS.md`。旧表中的文件名仅为过去记录，不表示当前目录中的活动文件或当前候选签收。
 
 > **用途：** 供任意后续 Agent 或维护者随时无缝接手本项目。
 > **最后更新：** 2026-12-30（**工作书全部可软件构建工单已收口**：V0.3 `CG-301~307`、V0.4 `CG-401~405`、V0.5 `CG-501/503` 及 `CG-502/504` 试用评估基建、V1.0 `CG-601/603` 均已通过独立 QA 签收；全部改动已 `git add -A` 暂存在本地分支）
@@ -9,16 +13,16 @@
 
 | 项目 | 位置 / 值 |
 |---|---|
-| **本地仓库路径** | `c:\Users\1\Downloads\牛马工作\cnc-gate` |
+| **本地仓库路径** | 当前独立检出目录（不记录个人绝对路径） |
 | **GitHub 远端** | `https://github.com/jokerjokerx/cnc-gate` |
 | **当前本地分支** | `v0.3/batch1-baseline-capability-qa`（基于 `main`，**尚未 commit / 尚未 push**） |
 | **基线 `main` HEAD SHA** | `ae27e69875c865a8f9006dd68b94f839999b5499`（`docs: add M8ven publisher verification badge`） |
 | **基线 `v0.2.1` Tag SHA** | `60f523c51ca004168b0ea9fd87a5dc4b8452692b` |
 | **官方 `v0.2.1` Wheel SHA-256** | `70dc1f8a35ae93a120bd82d1b849c5780a612900ee94f26036e6d69e64ff92b6` |
 | **最新候选 Wheel SHA-256** | `5920f88c2b54a3940622a38779b9546364e79de5050104100f0537a1ee0895ba`（63,996 bytes；版本号保留 `0.2.1` 以维持基线冻结测试兼容，待切发布 tag 时统一升级） |
-| **本地开发虚拟环境** | `c:\Users\1\Downloads\牛马工作\cnc-gate\.venv`（已在 `.gitignore`） |
-| **本地可用 Python** | Python 3.11.15 (`C:\Users\1\AppData\Roaming\uv\python\cpython-3.11.15-windows-x86_64-none\python.exe`) / Python 3.14.3 (`C:\Python314\python.exe`) |
-| **GitHub CLI 启动器** | `C:\Users\1\.gemini\config\plugins\github\skills\github\scripts\gh.cmd`（已登录 `jokerjokerx`） |
+| **本地开发虚拟环境** | 本地 .venv（已在 .gitignore）；具体安装环境以候选实测为准 |
+| **历史开发 Python** | Python 3.11.15 / Python 3.14.3（不代表新候选双版本已验证） |
+| **GitHub CLI** | 使用经授权的本地 gh；不记录个人启动器路径 |
 
 ### Windows 环境注意事项
 - 本机 Git 默认 `http.sslbackend=schannel` 在访问 GitHub 时会报 `SEC_E_UNTRUSTED_ROOT`；执行联网 Git 命令请使用 `git -c http.sslBackend=openssl ...`（不要关闭 TLS 校验）。

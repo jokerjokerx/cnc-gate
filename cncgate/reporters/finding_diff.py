@@ -8,6 +8,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 
+from cncgate.reporters.provenance import valid_provenance
+
 _PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
 _LEADING_N_RE = re.compile(r"^\s*N\d+\b", re.IGNORECASE)
 
@@ -49,6 +51,7 @@ class FindingChangeSet:
     match_mode: str = "findings"
     coverage_note: str | None = None
     provenance_note: str | None = None
+    anchor_note: str | None = None
 
     @property
     def has_new(self) -> bool:
@@ -68,7 +71,12 @@ class FindingChangeSet:
 
     @property
     def review_required(self) -> bool:
-        return self.has_ambiguous or self.coverage_note is not None
+        return (
+            self.has_ambiguous
+            or self.coverage_note is not None
+            or self.provenance_note is not None
+            or self.anchor_note is not None
+        )
 
     @property
     def summary_counts(self) -> dict[str, int]:
@@ -98,32 +106,57 @@ class FindingChangeSet:
             "summary_counts": self.summary_counts,
             "coverage_note": self.coverage_note,
             "provenance_note": self.provenance_note,
+            "anchor_note": self.anchor_note,
             "changes": [c.to_dict() for c in self.changes],
         }
 
 
-def _require_full_report(report: dict[str, object]) -> None:
+def is_redacted_report(report: dict[str, object]) -> bool:
     redaction = report.get("redaction")
-    is_redacted = report.get("report_kind") == "redacted_summary" or (
+    return report.get("report_kind") == "redacted_summary" or (
         isinstance(redaction, dict) and redaction.get("mode") == "counts_only"
     )
-    if is_redacted:
+
+
+def _require_full_report(report: dict[str, object]) -> None:
+    if is_redacted_report(report):
         raise ReportError(
             "Finding-level comparison requires full reports with diagnostic anchors; "
             "use --match counts for redacted/counts-only reports."
         )
-    diagnostics = report.get("diagnostics", [])
-    if isinstance(diagnostics, list):
-        for item in diagnostics:
-            if not isinstance(item, dict):
-                continue
-            raw_line = str(item.get("raw_line") or "").strip()
-            message = str(item.get("message") or "").strip()
-            if not raw_line and not message:
-                raise ReportError(
-                    "Finding-level comparison requires full reports with diagnostic anchors; "
-                    "use --match counts for redacted/counts-only reports."
-                )
+    diagnostics = report.get("diagnostics")
+    if not isinstance(diagnostics, list):
+        raise ReportError("Finding-level comparison requires a diagnostics list.")
+    for item in diagnostics:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("rule_id"), str)
+            or not item["rule_id"].strip()
+            or item.get("severity") not in ("ERROR", "WARNING")
+        ):
+            raise ReportError("Invalid diagnostic in finding-level comparison.")
+        raw_line = str(item.get("raw_line") or "").strip()
+        message = str(item.get("message") or "").strip()
+        if not raw_line and not message:
+            raise ReportError(
+                "Finding-level comparison requires full reports with diagnostic anchors; "
+                "use --match counts for redacted/counts-only reports."
+            )
+    # The file-based CLI already checks the summary. Direct dictionary callers
+    # must not be able to hide findings by clearing diagnostics alone.
+    summary = report.get("summary")
+    if isinstance(summary, dict):
+        counts = {
+            "errors": sum(item["severity"] == "ERROR" for item in diagnostics),
+            "warnings": sum(item["severity"] == "WARNING" for item in diagnostics),
+        }
+        for key, expected in counts.items():
+            if key in summary and (type(summary[key]) is not int or summary[key] != expected):
+                raise ReportError(f"Summary {key} disagrees with diagnostic count.")
+        if "exit_code" in summary:
+            expected_exit = 1 if counts["errors"] else (2 if counts["warnings"] else 0)
+            if type(summary["exit_code"]) is not int or summary["exit_code"] != expected_exit:
+                raise ReportError("Summary exit_code disagrees with diagnostic count.")
 
 
 def _finding_anchor(diag: dict[str, object]) -> str:
@@ -154,15 +187,153 @@ def _compact_diag(diag: dict[str, object]) -> dict[str, object]:
     }
 
 
-def _coverage_note(base_report: dict[str, object], cand_report: dict[str, object]) -> str | None:
+def comparison_coverage_note(
+    base_report: dict[str, object], cand_report: dict[str, object]
+) -> str | None:
+    """Return a review reason, not a claim of coverage parity across different programs."""
     notes: list[str] = []
     for label, rep in (("baseline", base_report), ("candidate", cand_report)):
+        if rep.get("run_status") != "COMPLETED":
+            notes.append(f"{label} does not record a COMPLETED run")
+        summary = rep.get("summary")
+        summary_fields = (
+            ("errors", "warnings", "exit_code")
+            if rep.get("report_schema") == 2
+            else ("errors", "warnings")
+        )
+        if not isinstance(summary, dict) or any(
+            type(summary.get(field)) is not int for field in summary_fields
+        ):
+            notes.append(f"{label} summary evidence missing/incomplete")
         cov = rep.get("coverage")
-        if isinstance(cov, dict) and cov.get("status") not in (None, "FULL"):
-            notes.append(f"{label} coverage={cov.get('status')}")
-    if notes:
-        return f"Non-full coverage detected ({', '.join(notes)}); manual review required."
-    return None
+        if not isinstance(cov, dict) or cov.get("status") != "FULL":
+            notes.append(f"{label} coverage not established as FULL")
+            continue
+        total = cov.get("total_lines")
+        modeled = cov.get("modeled_lines")
+        unmodeled = cov.get("unmodeled_blocks")
+        # Comment/empty/post-end lines are not modeled blocks, so modeled <= total,
+        # not modeled == total. The other fields must substantiate FULL.
+        if (
+            type(total) is not int
+            or type(modeled) is not int
+            or type(unmodeled) is not int
+            or not 0 <= modeled <= total
+            or unmodeled != 0
+            or "first_unmodeled_line" not in cov
+            or cov["first_unmodeled_line"] is not None
+            or cov.get("envelope_is_estimate") is not False
+            or cov.get("not_evaluable") != []
+            or (
+                isinstance(summary, dict)
+                and rep.get("report_schema") == 2
+                and (type(summary.get("total_lines")) is not int or summary["total_lines"] != total)
+            )
+        ):
+            notes.append(f"{label} FULL coverage evidence is missing or inconsistent")
+    return f"{'; '.join(notes)}; manual review required." if notes else None
+
+
+def comparison_provenance_note(
+    base_report: dict[str, object], cand_report: dict[str, object]
+) -> str | None:
+    """Reject conflicting identity; surface incomplete local-v2 provenance as review.
+
+    Input hashes describe individual programs and are intentionally not compared.
+    A matching package digest is a consistency check, not a signature or attestation.
+    """
+    notes: list[str] = []
+    left = base_report.get("provenance")
+    right = cand_report.get("provenance")
+    for label, info in (("baseline", left), ("candidate", right)):
+        if info is None:
+            notes.append(f"{label} provenance missing")
+        elif not valid_provenance(info):
+            raise ReportError(f"Invalid {label} provenance.")
+    if isinstance(left, dict) and isinstance(right, dict):
+        differences = [
+            key
+            for key in ("checker_version", "dialect", "units", "config_sha256")
+            if left.get(key) != right.get(key)
+        ]
+        if differences:
+            raise ReportError(f"Report provenance differs: {', '.join(differences)}.")
+
+    v2 = base_report.get("report_schema") == 2 or cand_report.get("report_schema") == 2
+    if v2:
+        required = ("ruleset_revision", "capability_revision", "package_source_sha256")
+        for label, rep, info in (
+            ("baseline", base_report, left),
+            ("candidate", cand_report, right),
+        ):
+            if rep.get("report_schema") != 2 or rep.get("report_kind") != "local_full":
+                notes.append(f"{label} local-full v2 evidence missing")
+            if not isinstance(info, dict):
+                continue
+            profile = rep.get("effective_profile")
+            if not isinstance(profile, dict):
+                notes.append(f"{label} effective profile missing")
+            else:
+                for key in ("dialect", "units", "config_sha256"):
+                    if key not in profile:
+                        notes.append(f"{label} effective profile missing {key}")
+                    elif profile[key] != info.get(key):
+                        raise ReportError(f"{label} profile/provenance disagree on {key}.")
+            for key in (*required, "input_text_sha256"):
+                value = info.get(key)
+                if value is None:
+                    notes.append(f"{label} provenance missing {key}")
+                elif (
+                    not isinstance(value, str)
+                    or (
+                        key in ("package_source_sha256", "input_text_sha256")
+                        and re.fullmatch(r"[0-9a-f]{64}", value) is None
+                    )
+                    or not value.strip()
+                ):
+                    raise ReportError(f"Invalid {label} provenance {key}.")
+        if isinstance(left, dict) and isinstance(right, dict):
+            differences = [
+                key
+                for key in required
+                if left.get(key) is not None
+                and right.get(key) is not None
+                and left[key] != right[key]
+            ]
+            if differences:
+                raise ReportError(f"Report provenance differs: {', '.join(differences)}.")
+    return f"{'; '.join(notes)}; manual review required." if notes else None
+
+
+def _anchor_evidence_note(
+    base_report: dict[str, object], cand_report: dict[str, object]
+) -> str | None:
+    """Missing source/modal context is matching uncertainty, not evidence of equality."""
+    notes: list[str] = []
+    for label, rep in (("baseline", base_report), ("candidate", cand_report)):
+        if rep.get("report_schema") != 2:
+            continue  # legacy reports independently require coverage review
+        diagnostics = rep["diagnostics"]
+        assert isinstance(diagnostics, list)  # already validated by _require_full_report
+        for index, diag in enumerate(diagnostics):
+            raw_line = diag.get("raw_line")
+            modal = diag.get("modal_snapshot")
+            if (
+                not isinstance(raw_line, str)
+                or not raw_line.strip()
+                or type(diag.get("line")) is not int
+                or diag["line"] <= 0
+                or not isinstance(modal, dict)
+                or any(
+                    not isinstance(modal.get(key), str) or not modal[key].strip()
+                    for key in ("wcs", "motion_mode", "plane")
+                )
+                or type(modal.get("tool_number")) is not int
+            ):
+                notes.append(f"{label} finding {index + 1} anchor evidence incomplete")
+                # One reason per side is sufficient; keep review output bounded.
+                break
+    return f"{'; '.join(notes)}; manual review required." if notes else None
 
 
 def diff_findings(
@@ -174,6 +345,8 @@ def diff_findings(
     """Compare individual diagnostics in two full JSON reports by (rule_id, anchor_key)."""
     _require_full_report(base_report)
     _require_full_report(cand_report)
+    evidence_note = comparison_provenance_note(base_report, cand_report)
+    notes = "; ".join(dict.fromkeys(n for n in (provenance_note, evidence_note) if n)) or None
 
     base_buckets: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     cand_buckets: dict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
@@ -264,8 +437,9 @@ def diff_findings(
 
     return FindingChangeSet(
         changes=changes,
-        coverage_note=_coverage_note(base_report, cand_report),
-        provenance_note=provenance_note,
+        coverage_note=comparison_coverage_note(base_report, cand_report),
+        provenance_note=notes,
+        anchor_note=_anchor_evidence_note(base_report, cand_report),
     )
 
 
@@ -300,6 +474,10 @@ def format_finding_changes(
     ]
     if changeset.coverage_note:
         lines.append(f"Coverage: {changeset.coverage_note}")
+    if changeset.provenance_note:
+        lines.append(f"Provenance: {changeset.provenance_note}")
+    if changeset.anchor_note:
+        lines.append(f"Anchors: {changeset.anchor_note}")
     for c in selected:
         lines.append(f"[{c.status.upper()}] {c.rule_id} ({c.anchor_key}): {c.reason}")
     return "\n".join(lines)

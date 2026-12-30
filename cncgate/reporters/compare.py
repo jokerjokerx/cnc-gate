@@ -8,7 +8,14 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
-from cncgate.reporters.finding_diff import FindingChangeSet, ReportError, diff_findings
+from cncgate.reporters.finding_diff import (
+    FindingChangeSet,
+    ReportError,
+    comparison_coverage_note,
+    comparison_provenance_note,
+    diff_findings,
+    is_redacted_report,
+)
 from cncgate.reporters.provenance import Provenance, valid_provenance
 
 
@@ -41,18 +48,27 @@ def _decode_report(raw: bytes) -> str:
 
 
 def _read_report(
-    path: Path, *, check_status: bool
+    path: Path | dict[str, object], *, check_status: bool
 ) -> tuple[dict[str, object], Counter[tuple[str, str]], Provenance | None, int]:
-    try:
-        report = json.loads(_decode_report(path.read_bytes()), object_pairs_hook=_unique_object)
-    except (OSError, ValueError, RecursionError) as exc:
-        raise ReportError(f"{path}: cannot read report: {exc}") from exc
+    if isinstance(path, dict):
+        # Batch creates this full local report in memory before any redaction.
+        report = path
+        path = "<in-memory candidate>"
+    else:
+        try:
+            report = json.loads(_decode_report(path.read_bytes()), object_pairs_hook=_unique_object)
+        except (OSError, ValueError, RecursionError) as exc:
+            raise ReportError(f"{path}: cannot read report: {exc}") from exc
     if not isinstance(report, dict) or not isinstance(report.get("summary"), dict):
         raise ReportError(f"{path}: expected a CNC-Gate JSON report with a summary")
     report_schema = report.get("report_schema", 1)
     if type(report_schema) is not int or report_schema not in (1, 2):
         raise ReportError(f"{path}: unsupported report_schema {report_schema!r}")
     if report_schema == 2 and check_status:
+        if is_redacted_report(report):
+            raise ReportError(
+                f"{path}: strict provenance requires full reports, not redacted/counts-only reports."
+            )
         run_status = report.get("run_status")
         if run_status not in ("COMPLETED", "PARTIAL"):
             raise ReportError(
@@ -86,11 +102,20 @@ def _read_report(
             raise ReportError(f"{path}: summary.exit_code must be {expected} for these diagnostics")
     if "provenance" in report and not valid_provenance(report["provenance"]):
         raise ReportError(f"{path}: invalid or unsupported report provenance")
-    return report, counts, report.get("provenance"), report_schema
+    # Public v2 summaries, including older ones with embedded hashes, cannot
+    # establish private profile/source identity. Legacy v1 contracts are unchanged.
+    provenance = (
+        None if report_schema == 2 and is_redacted_report(report) else report.get("provenance")
+    )
+    return report, counts, provenance, report_schema
 
 
 def _load_and_validate_pair(
-    baseline: Path, candidate: Path, *, require_provenance: bool
+    baseline: Path,
+    candidate: Path | dict[str, object],
+    *,
+    require_provenance: bool,
+    finding_mode: bool = False,
 ) -> tuple[
     dict[str, object],
     dict[str, object],
@@ -120,7 +145,11 @@ def _load_and_validate_pair(
                 f"Provenance required but missing for {missing}. "
                 "Regenerate the affected reports with the same checker and profile."
             )
-        note = f"Provenance unknown for {missing}; comparing rule counts only."
+        note = (
+            f"Provenance unknown for {missing}; manual review required."
+            if finding_mode
+            else f"Provenance unknown for {missing}; comparing rule counts only."
+        )
     else:
         differences = [
             (
@@ -144,13 +173,30 @@ def _load_and_validate_pair(
             raise ReportError(
                 f"Report provenance differs: {', '.join(differences)}. No comparison made."
             )
+    if (
+        base_schema == 2
+        and not finding_mode
+        and not (is_redacted_report(base_report) or is_redacted_report(cand_report))
+    ):
+        identity_note = comparison_provenance_note(base_report, cand_report)
+        if require_provenance and identity_note:
+            raise ReportError(identity_note)
+        note = "; ".join(n for n in (note, identity_note) if n) or None
+        coverage_note = comparison_coverage_note(base_report, cand_report)
+        if require_provenance and coverage_note:
+            raise ReportError(coverage_note)
+        note = "; ".join(n for n in (note, coverage_note) if n) or None
     return base_report, cand_report, before, after, note
 
 
-def compare_with_provenance(
-    baseline: Path, candidate: Path, *, require_provenance: bool = False
-) -> tuple[list[RuleChange], str | None]:
-    _, _, before, after, note = _load_and_validate_pair(
+def compare_counts_with_evidence(
+    baseline: Path, candidate: Path | dict[str, object], *, require_provenance: bool = False
+) -> tuple[list[RuleChange], str | None, str | None]:
+    """Counts plus evidence review notes for a policy consumer such as batch.
+
+    The third value never changes the historic counts exit-code contract by itself.
+    """
+    base_report, cand_report, before, after, note = _load_and_validate_pair(
         baseline, candidate, require_provenance=require_provenance
     )
     changes = [
@@ -158,14 +204,25 @@ def compare_with_provenance(
         for severity, rule in sorted(before.keys() | after.keys())
         if before[severity, rule] != after[severity, rule]
     ]
+    coverage_note = comparison_coverage_note(base_report, cand_report)
+    return changes, note, coverage_note
+
+
+def compare_with_provenance(
+    baseline: Path, candidate: Path, *, require_provenance: bool = False
+) -> tuple[list[RuleChange], str | None]:
+    # Counts-only output and default exit semantics remain backwards compatible.
+    changes, note, _ = compare_counts_with_evidence(
+        baseline, candidate, require_provenance=require_provenance
+    )
     return changes, note
 
 
 def compare_findings_with_provenance(
-    baseline: Path, candidate: Path, *, require_provenance: bool = False
+    baseline: Path, candidate: Path | dict[str, object], *, require_provenance: bool = False
 ) -> FindingChangeSet:
     base_report, cand_report, _, _, note = _load_and_validate_pair(
-        baseline, candidate, require_provenance=require_provenance
+        baseline, candidate, require_provenance=require_provenance, finding_mode=True
     )
     return diff_findings(base_report, cand_report, provenance_note=note)
 

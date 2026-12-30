@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from cncgate.config import GateConfig, ProfileSource, ProfileSourceError, load_config_with_details
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
 from cncgate.domain import CoverageStatus, GateDecision, RunStatus
+from cncgate.input_limits import InputBudgetExceeded, read_program_text
 from cncgate.policy import (
     BatchPolicyDecision,
     CaseEvaluation,
@@ -20,8 +21,8 @@ from cncgate.policy import (
 )
 from cncgate.reporters.compare import (
     ReportError,
+    compare_counts_with_evidence,
     compare_findings_with_provenance,
-    compare_with_provenance,
     format_changes,
 )
 from cncgate.reporters.file_output import ReportOutputConflict, write_report
@@ -258,15 +259,21 @@ def _render_review_summary(manifest_name: str, decision: BatchPolicyDecision) ->
     return "\n".join(lines) + "\n"
 
 
-def _build_redacted_index(
-    manifest: ProjectManifest, decision: BatchPolicyDecision
-) -> dict[str, object]:
+def _redacted_case_id(index: int) -> str:
+    return f"CASE-{index + 1:04d}"
+
+
+def _build_redacted_index(decision: BatchPolicyDecision) -> dict[str, object]:
     """Whitelisted shareable batch index: zero filesystem paths, zero raw_line, zero sentinels."""
     return {
         "schema_version": 1,
-        "redaction": {"mode": "batch_redacted_index", "shareable": True},
-        "project_name": manifest.name,
-        "policy_version": decision.policy_version,
+        "redaction": {
+            "mode": "batch_redacted_index",
+            "shareable": True,
+            "review_before_sharing": True,
+        },
+        "project_name": "CNC-Gate Batch",
+        "policy_version": "redacted",
         "gate_decision": decision.gate_decision,
         "total_cases": decision.total_cases,
         "decision_counts": dict(decision.decision_counts),
@@ -276,15 +283,17 @@ def _build_redacted_index(
         "execution_errors_present": decision.execution_errors_present,
         "cases": [
             {
-                "case_id": c.case_id,
+                "case_id": _redacted_case_id(index),
                 "run_status": c.run_status,
                 "coverage_status": c.coverage_status,
                 "error_count": c.error_count,
                 "warning_count": c.warning_count,
                 "gate_decision": c.gate_decision,
                 "diff_summary": dict(c.diff_summary),
+                "comparison_review_required": c.comparison_review_required,
+                "comparison_coverage_gap": c.comparison_coverage_gap,
             }
-            for c in decision.cases
+            for index, c in enumerate(decision.cases)
         ],
         "human_review_record_template": dict(decision.human_review_record_template),
     }
@@ -319,6 +328,12 @@ def run_batch(
             protected.append(case.baseline_report)
 
     resolved_out = _ensure_safe_out_dir(out_dir, protected)
+    if redacted and sarif_dir is not None:
+        raise ValueError("SARIF is a local artifact; do not combine --sarif-dir with --redacted.")
+    if redacted and resolved_out.exists() and any(resolved_out.iterdir()):
+        raise ValueError(
+            "Use a new or empty output directory for --redacted to avoid stale private files."
+        )
     reports_dir = resolved_out / "reports"
     diffs_dir = resolved_out / "diffs"
     resolved_sarif = _ensure_safe_out_dir(sarif_dir, protected) if sarif_dir is not None else None
@@ -342,7 +357,8 @@ def run_batch(
     case_evals: list[CaseEvaluation] = []
     protected_tuple = tuple(protected)
 
-    for case in manifest.cases:
+    for index, case in enumerate(manifest.cases):
+        output_id = _redacted_case_id(index) if redacted else case.case_id
         if profile_error is not None:
             case_evals.append(
                 evaluate_case_policy(
@@ -358,7 +374,19 @@ def run_batch(
 
         effective_dialect = case.dialect or manifest.dialect
         try:
-            gcode_text = case.candidate.read_text(encoding="utf-8-sig", errors="strict")
+            gcode_text = read_program_text(case.candidate)
+        except InputBudgetExceeded:
+            case_evals.append(
+                evaluate_case_policy(
+                    case_id=case.case_id,
+                    run_status=RunStatus.BUDGET_EXHAUSTED.value,
+                    coverage_status=CoverageStatus.UNKNOWN.value,
+                    error_count=0,
+                    warning_count=0,
+                    policy=policy,
+                )
+            )
+            continue
         except (FileNotFoundError, OSError, UnicodeDecodeError):
             case_evals.append(
                 evaluate_case_policy(
@@ -380,7 +408,7 @@ def run_batch(
             strict_source=manifest.require_profile,
             unknown_keys=unknown_keys,
         )
-        report_path = reports_dir / f"{case.case_id}.json"
+        report_path = reports_dir / f"{output_id}.json"
         report_text = format_v2_redacted_json(report_v2) if redacted else format_v2_json(report_v2)
         try:
             write_report(
@@ -411,37 +439,72 @@ def run_batch(
             continue
 
         diff_summary: dict[str, int] | None = None
+        comparison_review_required = False
+        comparison_coverage_gap = False
         run_status = report_v2.run_status.value
         if case.baseline_report is not None:
-            diff_path = diffs_dir / f"{case.case_id}.json"
+            diff_path = diffs_dir / f"{output_id}.json"
             try:
+                # Compare the same full local evidence regardless of output projection.
+                # A redacted candidate is not a valid strict comparison input.
+                full_candidate = json.loads(format_v2_json(report_v2))
                 if match_mode == "findings":
                     changeset = compare_findings_with_provenance(
                         case.baseline_report,
-                        report_path,
+                        full_candidate,
                         require_provenance=require_provenance,
                     )
                     diff_summary = changeset.summary_counts
-                    diff_text = format_finding_changes(changeset, "json")
+                    comparison_review_required = changeset.review_required
+                    comparison_coverage_gap = changeset.coverage_note is not None
+                    if redacted:
+                        diff_text = json.dumps(
+                            {
+                                "match_mode": "findings",
+                                "summary_counts": diff_summary,
+                                "review_required": comparison_review_required,
+                                "exit_code": changeset.exit_code,
+                            },
+                            indent=2,
+                        )
+                    else:
+                        diff_text = format_finding_changes(changeset, "json")
                 else:
-                    changes, _ = compare_with_provenance(
+                    changes, provenance_note, coverage_note = compare_counts_with_evidence(
                         case.baseline_report,
-                        report_path,
+                        full_candidate,
                         require_provenance=require_provenance,
                     )
                     diff_summary = {
                         "new": sum(1 for c in changes if c.delta > 0),
                         "resolved": sum(1 for c in changes if c.delta < 0),
                     }
-                    diff_text = format_changes(changes, "json")
+                    comparison_review_required = bool(provenance_note or coverage_note)
+                    comparison_coverage_gap = coverage_note is not None
+                    if redacted:
+                        diff_text = json.dumps(
+                            {
+                                "match_mode": "counts",
+                                "summary_counts": diff_summary,
+                                "review_required": comparison_review_required,
+                                "has_increases": any(c.delta > 0 for c in changes),
+                            },
+                            indent=2,
+                        )
+                    else:
+                        diff_text = format_changes(changes, "json")
                 write_report(
                     diff_path,
                     diff_text + "\n",
                     input_files=protected_tuple,
                     config_files=cfg_files,
                 )
-            except (ReportError, ReportOutputConflict, OSError):
+            except ReportError:
                 run_status = RunStatus.ABORTED_INPUT_ERROR.value
+                comparison_review_required = True
+                comparison_coverage_gap = True
+            except (ReportOutputConflict, OSError):
+                run_status = RunStatus.ABORTED_OUTPUT_ERROR.value
 
         case_evals.append(
             evaluate_case_policy(
@@ -451,6 +514,8 @@ def run_batch(
                 error_count=report_v2.result.error_count,
                 warning_count=report_v2.result.warning_count,
                 diff_summary=diff_summary,
+                comparison_review_required=comparison_review_required,
+                comparison_coverage_gap=comparison_coverage_gap,
                 policy=policy,
             )
         )
@@ -468,7 +533,31 @@ def run_batch(
         "redacted_reports": redacted,
         **batch_decision.to_dict(),
     }
-    redacted_payload = _build_redacted_index(manifest, batch_decision)
+    redacted_payload = _build_redacted_index(batch_decision)
+    if redacted:
+        batch_index_payload = {
+            **redacted_payload,
+            "match_mode": match_mode,
+            "require_provenance": require_provenance,
+            "redacted_reports": True,
+        }
+    summary_name = manifest.name
+    summary_decision = batch_decision
+    if redacted:
+        summary_name = "CNC-Gate Batch"
+        summary_decision = replace(
+            batch_decision,
+            policy_version="redacted",
+            cases=[
+                replace(
+                    case,
+                    case_id=_redacted_case_id(index),
+                    # Gate decisions and counts are useful, not free-text evidence.
+                    reasons=["See local evidence; review before sharing."],
+                )
+                for index, case in enumerate(batch_decision.cases)
+            ],
+        )
     write_report(
         batch_index_path,
         json.dumps(batch_index_payload, indent=2, ensure_ascii=False) + "\n",
@@ -483,7 +572,7 @@ def run_batch(
     )
     write_report(
         review_summary_path,
-        _render_review_summary(manifest.name, batch_decision),
+        _render_review_summary(summary_name, summary_decision),
         input_files=protected_tuple,
         config_files=cfg_files,
     )

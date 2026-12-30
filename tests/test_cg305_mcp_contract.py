@@ -97,4 +97,9 @@ def test_mcp_validate_matches_service_analyze_gcode() -> None:
     assert mcp_res["run_status"] == svc_res.run_status.value
     assert mcp_res["gate_decision"] == svc_res.gate_decision.value
     assert mcp_res["coverage"] == svc_res.coverage.to_dict()
-    assert mcp_res["effective_profile"] == svc_res.effective_profile.to_dict()
+    expected_profile = svc_res.effective_profile.to_dict()
+    del expected_profile["config_sha256"]
+    assert mcp_res["effective_profile"] == expected_profile
+    assert "provenance" not in mcp_res
+    assert mcp_res["public_context"]["checker_version"] == svc_res.provenance["checker_version"]
+    assert "config_sha256" not in mcp_res["public_context"]

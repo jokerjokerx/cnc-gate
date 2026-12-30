@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 
+from cncgate.analysis_intake import inspect_input
 from cncgate.config import GateConfig
 from cncgate.dialects.parser import GCodeLine, parse_gcode
 from cncgate.domain import AnalysisLimits, CoverageReport, CoverageStatus, RunStatus
@@ -75,9 +77,11 @@ class ValidationResult:
 
     @property
     def exit_code(self) -> int:
+        if self.run_status not in (RunStatus.COMPLETED, RunStatus.PARTIAL):
+            return 1
         if self.error_count > 0:
             return 1
-        if self.warning_count > 0:
+        if self.warning_count > 0 or self.run_status == RunStatus.PARTIAL:
             return 2
         return 0
 
@@ -96,23 +100,85 @@ class ValidationResult:
         }
 
 
+# Count repeated literal diagnostic text before creating each record. This is
+# a UTF-8 text budget, not a promise about JSON escaping, total output bytes,
+# allocator overhead, modal-state metadata or process memory.
+_MAX_DIAGNOSTIC_TEXT_BYTES = 8 * 1024 * 1024
+_DIAGNOSTIC_TEXT_CHUNK_CHARS = 32768
+
+
+class _DiagnosticBudgetExhausted(Exception):
+    """Signal the first finding that cannot fit the configured budget."""
+
+    def __init__(self, line: int, *, text_budget: bool = False):
+        self.line = line
+        self.text_budget = text_budget
+        super().__init__("Static diagnostic budget exhausted")
+
+
+@dataclass
+class _DiagnosticBudget:
+    """One budget shared by all producers; never create an over-cap finding."""
+
+    limit: int
+    records: list[Diagnostic] = field(default_factory=list)
+    text_bytes: int = 0
+
+    def emit(
+        self,
+        line: int,
+        rule_id: str,
+        severity: Severity,
+        message: str,
+        raw_line: str,
+        suggestion: str = "",
+        modal_snapshot: Callable[[], dict[str, object]] | None = None,
+    ) -> None:
+        if len(self.records) >= self.limit:
+            raise _DiagnosticBudgetExhausted(line)
+        remaining = _MAX_DIAGNOSTIC_TEXT_BYTES - self.text_bytes
+        # raw_line is intentionally counted again for each diagnostic even
+        # when several diagnostic objects refer to the same Python string.
+        for value in (rule_id, severity.value, message, raw_line, suggestion):
+            if len(value) > remaining:
+                raise _DiagnosticBudgetExhausted(line, text_budget=True)
+            for start in range(0, len(value), _DIAGNOSTIC_TEXT_CHUNK_CHARS):
+                remaining -= len(
+                    value[start : start + _DIAGNOSTIC_TEXT_CHUNK_CHARS].encode("utf-8")
+                )
+                if remaining < 0:
+                    raise _DiagnosticBudgetExhausted(line, text_budget=True)
+        self.text_bytes = _MAX_DIAGNOSTIC_TEXT_BYTES - remaining
+        self.records.append(
+            Diagnostic(
+                line,
+                rule_id,
+                severity,
+                message,
+                raw_line,
+                suggestion,
+                modal_snapshot() if modal_snapshot is not None else {},
+            )
+        )
+
+
 def _check_syntax_and_semantics(
-    line: GCodeLine, state: ModalState, cfg: GateConfig
-) -> list[Diagnostic]:
+    line: GCodeLine,
+    state: ModalState,
+    cfg: GateConfig,
+    budget: _DiagnosticBudget,
+) -> None:
     """Reject ambiguous blocks before they can mutate the simulated position."""
-    diags: list[Diagnostic] = []
 
     def error(rule: str, message: str) -> None:
-        diags.append(
-            Diagnostic(
-                line.line_number,
-                rule,
-                Severity.ERROR,
-                message,
-                line.raw_text,
-                "Check the controller syntax and configured offsets before retrying.",
-                state.snapshot(),
-            )
+        budget.emit(
+            line.line_number,
+            rule,
+            Severity.ERROR,
+            message,
+            line.raw_text,
+            "Check the controller syntax and configured offsets before retrying.",
+            state.snapshot,
         )
 
     if line.unparsed_tokens:
@@ -169,11 +235,11 @@ def _check_syntax_and_semantics(
             error("ERR_INVALID_PARAMETER", "G92 requires an axis.")
         if 43.1 in codes and (not letters.intersection("XYZ") or letters.intersection("AB")):
             error("ERR_INVALID_PARAMETER", "G43.1 requires a linear XYZ offset.")
-        return diags
+        return
     if 4 in codes:
         if motion is not None or letters.intersection("XYZABIJKR") or state.canned_cycle != "G80":
             error("ERR_UNSUPPORTED_GCODE", "Axis-form dwell is not simulated.")
-        return diags
+        return
 
     if 53 in codes and (
         groups.get("distance", int(state.coord_mode[1:])) != 90
@@ -251,11 +317,12 @@ def _check_syntax_and_semantics(
         for word in line.get_words("P"):
             if word.exact_int is None or word.value < 1:
                 error("ERR_INVALID_PARAMETER", "Arc P must be a positive integer.")
-    return diags
+    return
 
 
-def _check_soft_limits(line: GCodeLine, step: StepResult, config: GateConfig) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+def _check_soft_limits(
+    line: GCodeLine, step: StepResult, config: GateConfig, budget: _DiagnosticBudget
+) -> None:
     seen_axes: set[tuple[str, float]] = set()
     state = step.next_state
 
@@ -267,16 +334,14 @@ def _check_soft_limits(line: GCodeLine, step: StepResult, config: GateConfig) ->
                 return
             seen_axes.add(key)
             ctx = f" ({context})" if context else ""
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="ERR_SOFT_LIMIT_EXCEEDED",
-                    severity=Severity.ERROR,
-                    message=f"{axis}-axis position {val:.3f}{ctx} exceeds soft limits [{lo}, {hi}].",
-                    raw_line=line.raw_text,
-                    suggestion=f"Adjust {axis} coordinate or work offset ({state.wcs}) within [{lo}, {hi}].",
-                    modal_snapshot=state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="ERR_SOFT_LIMIT_EXCEEDED",
+                severity=Severity.ERROR,
+                message=f"{axis}-axis position {val:.3f}{ctx} exceeds soft limits [{lo}, {hi}].",
+                raw_line=line.raw_text,
+                suggestion=f"Adjust {axis} coordinate or work offset ({state.wcs}) within [{lo}, {hi}].",
+                modal_snapshot=state.snapshot,
             )
 
     if step.intermediate_pos is not None:
@@ -295,15 +360,13 @@ def _check_soft_limits(line: GCodeLine, step: StepResult, config: GateConfig) ->
         and step.canned_r_z is not None
         and step.canned_bottom_z > step.canned_r_z
     ):
-        diags.append(
-            Diagnostic(
-                line.line_number,
-                "ERR_INVALID_PARAMETER",
-                Severity.ERROR,
-                "Cycle bottom exceeds the R plane.",
-                line.raw_text,
-                modal_snapshot=state.snapshot(),
-            )
+        budget.emit(
+            line.line_number,
+            "ERR_INVALID_PARAMETER",
+            Severity.ERROR,
+            "Cycle bottom exceeds the R plane.",
+            line.raw_text,
+            modal_snapshot=state.snapshot,
         )
     # Always check all commanded base axes
     for axis, val, bounds in (
@@ -335,13 +398,14 @@ def _check_soft_limits(line: GCodeLine, step: StepResult, config: GateConfig) ->
             _check_axis("Y", ag.min_v, config.limits.y, "arc min")
             _check_axis("Y", ag.max_v, config.limits.y, "arc max")
 
-    return diags
-
 
 def _check_safe_z_rapid(
-    line: GCodeLine, prev_state: ModalState, next_state: ModalState, config: GateConfig
-) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+    line: GCodeLine,
+    prev_state: ModalState,
+    next_state: ModalState,
+    config: GateConfig,
+    budget: _DiagnosticBudget,
+) -> None:
     if (
         next_state.motion_mode == "G00"
         and not line.has_code("G", 28)
@@ -352,27 +416,26 @@ def _check_safe_z_rapid(
         if (dx > 1e-6 or dy > 1e-6) and min(
             prev_state.pos_z, next_state.pos_z
         ) < config.safe_z - 1e-6:
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="WARN_RAPID_BELOW_SAFE_Z",
-                    severity=Severity.WARNING,
-                    message=(
-                        f"Horizontal G00 rapid move (dX={dx:.2f}, dY={dy:.2f}) while Z={next_state.pos_z:.2f} "
-                        f"is below safe_z ({config.safe_z:.2f})."
-                    ),
-                    raw_line=line.raw_text,
-                    suggestion=f"Retract to Z >= {config.safe_z:.2f} (e.g., G00 Z{config.safe_z:.1f}) before rapid XY move.",
-                    modal_snapshot=next_state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="WARN_RAPID_BELOW_SAFE_Z",
+                severity=Severity.WARNING,
+                message=(
+                    f"Horizontal G00 rapid move (dX={dx:.2f}, dY={dy:.2f}) while Z={next_state.pos_z:.2f} "
+                    f"is below safe_z ({config.safe_z:.2f})."
+                ),
+                raw_line=line.raw_text,
+                suggestion=f"Retract to Z >= {config.safe_z:.2f} (e.g., G00 Z{config.safe_z:.1f}) before rapid XY move.",
+                modal_snapshot=next_state.snapshot,
             )
-    return diags
 
 
 def _check_spindle_and_coolant(
-    line: GCodeLine, state: ModalState, config: GateConfig
-) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+    line: GCodeLine,
+    state: ModalState,
+    config: GateConfig,
+    budget: _DiagnosticBudget,
+) -> None:
     has_motion = any(
         line.get_value(ax) is not None for ax in ("X", "Y", "Z", "A", "B", "I", "J", "K")
     )
@@ -380,133 +443,120 @@ def _check_spindle_and_coolant(
     active_mode = state.canned_cycle if state.canned_cycle != "G80" else state.motion_mode
     if is_cutting and has_motion:
         if state.spindle_state == "M05" or state.spindle_speed <= 0:
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="ERR_CUT_WITHOUT_SPINDLE",
-                    severity=Severity.ERROR,
-                    message=(
-                        f"Cutting move ({active_mode}) with spindle stopped "
-                        f"(state={state.spindle_state}, S={state.spindle_speed})."
-                    ),
-                    raw_line=line.raw_text,
-                    suggestion="Start spindle with M03 S<rpm> (or M04) before cutting.",
-                    modal_snapshot=state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="ERR_CUT_WITHOUT_SPINDLE",
+                severity=Severity.ERROR,
+                message=(
+                    f"Cutting move ({active_mode}) with spindle stopped "
+                    f"(state={state.spindle_state}, S={state.spindle_speed})."
+                ),
+                raw_line=line.raw_text,
+                suggestion="Start spindle with M03 S<rpm> (or M04) before cutting.",
+                modal_snapshot=state.snapshot,
             )
         if state.feed_rate <= 0:
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="ERR_CUT_WITHOUT_FEED",
-                    severity=Severity.ERROR,
-                    message=f"Cutting move ({active_mode}) with feed rate F={state.feed_rate} <= 0.",
-                    raw_line=line.raw_text,
-                    suggestion="Specify a positive feed rate (e.g., F200.0) before or on this block.",
-                    modal_snapshot=state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="ERR_CUT_WITHOUT_FEED",
+                severity=Severity.ERROR,
+                message=f"Cutting move ({active_mode}) with feed rate F={state.feed_rate} <= 0.",
+                raw_line=line.raw_text,
+                suggestion="Specify a positive feed rate (e.g., F200.0) before or on this block.",
+                modal_snapshot=state.snapshot,
             )
         if config.rules.require_coolant_on_cut and state.coolant_state != "M08":
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="WARN_CUT_WITHOUT_COOLANT",
-                    severity=Severity.WARNING,
-                    message="Cutting move executed without coolant active (M08).",
-                    raw_line=line.raw_text,
-                    suggestion="Enable coolant with M08 before cutting.",
-                    modal_snapshot=state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="WARN_CUT_WITHOUT_COOLANT",
+                severity=Severity.WARNING,
+                message="Cutting move executed without coolant active (M08).",
+                raw_line=line.raw_text,
+                suggestion="Enable coolant with M08 before cutting.",
+                modal_snapshot=state.snapshot,
             )
-    return diags
 
 
 def _check_tool_change(
-    line: GCodeLine, prev_state: ModalState, next_state: ModalState, config: GateConfig
-) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+    line: GCodeLine,
+    prev_state: ModalState,
+    next_state: ModalState,
+    config: GateConfig,
+    budget: _DiagnosticBudget,
+) -> None:
     if line.has_code("M", 6):
         if prev_state.spindle_state != "M05":
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="ERR_TOOL_CHANGE_SPINDLE_ON",
-                    severity=Severity.ERROR,
-                    message="Tool change (M06) attempted while spindle is still running.",
-                    raw_line=line.raw_text,
-                    suggestion="Command M05 to stop spindle before M06.",
-                    modal_snapshot=next_state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="ERR_TOOL_CHANGE_SPINDLE_ON",
+                severity=Severity.ERROR,
+                message="Tool change (M06) attempted while spindle is still running.",
+                raw_line=line.raw_text,
+                suggestion="Command M05 to stop spindle before M06.",
+                modal_snapshot=next_state.snapshot,
             )
         if (
             prev_state.cutter_comp != "G40"
             or prev_state.length_comp != "G49"
             or prev_state.canned_cycle != "G80"
         ):
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="WARN_TOOL_CHANGE_MODAL_ACTIVE",
-                    severity=Severity.WARNING,
-                    message=(
-                        f"Tool change (M06) with active modal compensation/cycle "
-                        f"(comp={prev_state.cutter_comp}, len={prev_state.length_comp}, cycle={prev_state.canned_cycle})."
-                    ),
-                    raw_line=line.raw_text,
-                    suggestion="Cancel modal states with G40 G49 G80 before M06.",
-                    modal_snapshot=next_state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="WARN_TOOL_CHANGE_MODAL_ACTIVE",
+                severity=Severity.WARNING,
+                message=(
+                    f"Tool change (M06) with active modal compensation/cycle "
+                    f"(comp={prev_state.cutter_comp}, len={prev_state.length_comp}, cycle={prev_state.canned_cycle})."
+                ),
+                raw_line=line.raw_text,
+                suggestion="Cancel modal states with G40 G49 G80 before M06.",
+                modal_snapshot=next_state.snapshot,
             )
         if prev_state.pos_z < config.tool_change_z - 1e-6:
-            diags.append(
-                Diagnostic(
-                    line=line.line_number,
-                    rule_id="ERR_TOOL_CHANGE_LOW_Z",
-                    severity=Severity.ERROR,
-                    message=f"Tool change (M06) at Z={prev_state.pos_z:.2f} below tool_change_z ({config.tool_change_z:.2f}).",
-                    raw_line=line.raw_text,
-                    suggestion=f"Retract Z to >= {config.tool_change_z:.2f} (e.g., G28 G91 Z0) before M06.",
-                    modal_snapshot=next_state.snapshot(),
-                )
+            budget.emit(
+                line=line.line_number,
+                rule_id="ERR_TOOL_CHANGE_LOW_Z",
+                severity=Severity.ERROR,
+                message=f"Tool change (M06) at Z={prev_state.pos_z:.2f} below tool_change_z ({config.tool_change_z:.2f}).",
+                raw_line=line.raw_text,
+                suggestion=f"Retract Z to >= {config.tool_change_z:.2f} (e.g., G28 G91 Z0) before M06.",
+                modal_snapshot=next_state.snapshot,
             )
-    return diags
 
 
 def _check_arc_and_cutter_comp(
-    line: GCodeLine, step: StepResult, config: GateConfig
-) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+    line: GCodeLine,
+    step: StepResult,
+    config: GateConfig,
+    budget: _DiagnosticBudget,
+) -> None:
     prev_state = step.prev_state
     next_state = step.next_state
 
     if step.arc_geometry is not None and not step.arc_geometry.valid:
-        diags.append(
-            Diagnostic(
-                line=line.line_number,
-                rule_id="ERR_INVALID_ARC_GEOMETRY",
-                severity=Severity.ERROR,
-                message=f"Invalid arc geometry: {step.arc_geometry.error_reason}",
-                raw_line=line.raw_text,
-                suggestion="Verify arc endpoint, radius R, or I/J/K center offsets.",
-                modal_snapshot=next_state.snapshot(),
-            )
+        budget.emit(
+            line=line.line_number,
+            rule_id="ERR_INVALID_ARC_GEOMETRY",
+            severity=Severity.ERROR,
+            message=f"Invalid arc geometry: {step.arc_geometry.error_reason}",
+            raw_line=line.raw_text,
+            suggestion="Verify arc endpoint, radius R, or I/J/K center offsets.",
+            modal_snapshot=next_state.snapshot,
         )
 
     if not config.rules.strict_cutter_comp:
-        return diags
+        return
 
     comp_changed = prev_state.cutter_comp != next_state.cutter_comp
     if comp_changed and next_state.motion_mode in ("G02", "G03"):
-        diags.append(
-            Diagnostic(
-                line=line.line_number,
-                rule_id="ERR_CUTTER_COMP_ARC_ENTRY_EXIT",
-                severity=Severity.ERROR,
-                message=f"Cutter compensation ({next_state.cutter_comp}) cannot be enabled/cancelled during arc ({next_state.motion_mode}).",
-                raw_line=line.raw_text,
-                suggestion="Use G00 or G01 linear move when enabling (G41/G42) or cancelling (G40) cutter compensation.",
-                modal_snapshot=next_state.snapshot(),
-            )
+        budget.emit(
+            line=line.line_number,
+            rule_id="ERR_CUTTER_COMP_ARC_ENTRY_EXIT",
+            severity=Severity.ERROR,
+            message=f"Cutter compensation ({next_state.cutter_comp}) cannot be enabled/cancelled during arc ({next_state.motion_mode}).",
+            raw_line=line.raw_text,
+            suggestion="Use G00 or G01 linear move when enabling (G41/G42) or cancelling (G40) cutter compensation.",
+            modal_snapshot=next_state.snapshot,
         )
 
     if next_state.cutter_comp in ("G41", "G42"):
@@ -520,16 +570,14 @@ def _check_arc_and_cutter_comp(
         )
         if tool_id not in config.tools:
             if comp_changed or line.get_value("D") is not None:
-                diags.append(
-                    Diagnostic(
-                        line=line.line_number,
-                        rule_id="ERR_UNKNOWN_TOOL_OFFSET",
-                        severity=Severity.ERROR,
-                        message=f"Cutter compensation ({next_state.cutter_comp}) references unknown tool/offset {offset_label}.",
-                        raw_line=line.raw_text,
-                        suggestion=f"Define tool radius for {offset_label} in .cncgate.toml [tools].",
-                        modal_snapshot=next_state.snapshot(),
-                    )
+                budget.emit(
+                    line=line.line_number,
+                    rule_id="ERR_UNKNOWN_TOOL_OFFSET",
+                    severity=Severity.ERROR,
+                    message=f"Cutter compensation ({next_state.cutter_comp}) references unknown tool/offset {offset_label}.",
+                    raw_line=line.raw_text,
+                    suggestion=f"Define tool radius for {offset_label} in .cncgate.toml [tools].",
+                    modal_snapshot=next_state.snapshot,
                 )
         elif (
             next_state.motion_mode in ("G02", "G03")
@@ -542,42 +590,38 @@ def _check_arc_and_cutter_comp(
             )
             tool_r = config.tools[tool_id]
             if is_concave and step.arc_geometry.radius < tool_r - 1e-6:
-                diags.append(
-                    Diagnostic(
-                        line=line.line_number,
-                        rule_id="ERR_CUTTER_COMP_INTERFERENCE",
-                        severity=Severity.ERROR,
-                        message=(
-                            f"Concave arc radius R={step.arc_geometry.radius:.3f} is smaller than {offset_label} "
-                            f"radius {tool_r:.3f} under {next_state.cutter_comp}."
-                        ),
-                        raw_line=line.raw_text,
-                        suggestion="Increase arc radius >= tool radius or use a smaller tool.",
-                        modal_snapshot=next_state.snapshot(),
-                    )
+                budget.emit(
+                    line=line.line_number,
+                    rule_id="ERR_CUTTER_COMP_INTERFERENCE",
+                    severity=Severity.ERROR,
+                    message=(
+                        f"Concave arc radius R={step.arc_geometry.radius:.3f} is smaller than {offset_label} "
+                        f"radius {tool_r:.3f} under {next_state.cutter_comp}."
+                    ),
+                    raw_line=line.raw_text,
+                    suggestion="Increase arc radius >= tool radius or use a smaller tool.",
+                    modal_snapshot=next_state.snapshot,
                 )
-    return diags
+    return
 
 
-def _check_g28_missing_g91(line: GCodeLine, next_state: ModalState) -> list[Diagnostic]:
-    diags: list[Diagnostic] = []
+def _check_g28_missing_g91(
+    line: GCodeLine, next_state: ModalState, budget: _DiagnosticBudget
+) -> None:
     if (
         line.has_code("G", 28)
         and next_state.coord_mode == "G90"
         and any(line.get_value(ax) is not None for ax in "XYZAB")
     ):
-        diags.append(
-            Diagnostic(
-                line.line_number,
-                "WARN_G28_WITHOUT_G91",
-                Severity.WARNING,
-                "G28 in absolute mode travels through the programmed intermediate point.",
-                line.raw_text,
-                "Verify the intermediate point, reference position and distance mode.",
-                next_state.snapshot(),
-            )
+        budget.emit(
+            line.line_number,
+            "WARN_G28_WITHOUT_G91",
+            Severity.WARNING,
+            "G28 in absolute mode travels through the programmed intermediate point.",
+            line.raw_text,
+            "Verify the intermediate point, reference position and distance mode.",
+            next_state.snapshot,
         )
-    return diags
 
 
 def validate_gcode(
@@ -591,8 +635,29 @@ def validate_gcode(
     cfg = config or GateConfig()
     active_dialect = (dialect or cfg.dialect).lower()
     active_limits = limits or AnalysisLimits()
+    admission = inspect_input(gcode_text, active_limits)
+    if admission.rejection is not None:
+        return ValidationResult(
+            total_lines=admission.total_lines,
+            run_status=admission.rejection,
+            coverage=CoverageReport(
+                status=CoverageStatus.UNKNOWN,
+                total_lines=admission.total_lines,
+                envelope_is_estimate=True,
+                not_evaluable=[
+                    {
+                        "line": admission.rejected_line,
+                        "scope": "analysis_budget"
+                        if admission.rejection == RunStatus.BUDGET_EXHAUSTED
+                        else "analysis_input",
+                        "reason_code": admission.reason_code,
+                    }
+                ],
+            ),
+        )
     sm = ModalStateMachine(config=cfg)
-    diagnostics: list[Diagnostic] = []
+    budget = _DiagnosticBudget(active_limits.max_diagnostics)
+    diagnostics = budget.records
     not_evaluable: list[dict[str, object]] = []
     seen_block_numbers: dict[int, int] = {}
     modeled_lines = 0
@@ -616,75 +681,16 @@ def validate_gcode(
             },
         }
 
-    if len(gcode_text.encode("utf-8")) > active_limits.max_bytes:
-        not_evaluable.append(
-            {"line": None, "scope": "analysis_budget", "reason_code": "BUDGET_EXHAUSTED"}
-        )
-        return ValidationResult(
-            diagnostics=[],
-            envelope=_build_envelope(),
-            tools_used=sm.tools_used,
-            estimated_cut_time_min=sm.estimated_cut_time_min,
-            total_lines=0,
-            run_status=RunStatus.BUDGET_EXHAUSTED,
-            coverage=CoverageReport(
-                status=CoverageStatus.UNKNOWN,
-                total_lines=0,
-                modeled_lines=0,
-                unmodeled_blocks=0,
-                first_unmodeled_line=None,
-                envelope_is_estimate=True,
-                not_evaluable=not_evaluable,
-            ),
-        )
-
     lines = parse_gcode(gcode_text, dialect=active_dialect)
-    if len(lines) > active_limits.max_lines:
-        not_evaluable.append(
-            {
-                "line": active_limits.max_lines + 1,
-                "scope": "analysis_budget",
-                "reason_code": "BUDGET_EXHAUSTED",
-            }
-        )
-        return ValidationResult(
-            diagnostics=[],
-            envelope=_build_envelope(),
-            tools_used=sm.tools_used,
-            estimated_cut_time_min=sm.estimated_cut_time_min,
-            total_lines=len(lines),
-            run_status=RunStatus.BUDGET_EXHAUSTED,
-            coverage=CoverageReport(
-                status=CoverageStatus.UNKNOWN,
-                total_lines=len(lines),
-                modeled_lines=0,
-                unmodeled_blocks=0,
-                first_unmodeled_line=None,
-                envelope_is_estimate=True,
-                not_evaluable=not_evaluable,
-            ),
-        )
-
-    for line in lines:
-        if len(diagnostics) >= active_limits.max_diagnostics:
-            budget_exhausted = True
-            envelope_is_estimate = True
-            not_evaluable.append(
-                {
-                    "line": line.line_number,
-                    "scope": "analysis_budget",
-                    "reason_code": "BUDGET_EXHAUSTED",
-                }
-            )
-            break
-        if sm.state.program_ended:
-            break
-        if not line.words and not line.unparsed_tokens:
-            continue
-        if line.block_number is not None:
-            if line.block_number in seen_block_numbers:
-                diagnostics.append(
-                    Diagnostic(
+    try:
+        for line in lines:
+            if sm.state.program_ended:
+                break
+            if not line.words and not line.unparsed_tokens:
+                continue
+            if line.block_number is not None:
+                if line.block_number in seen_block_numbers:
+                    budget.emit(
                         line=line.line_number,
                         rule_id="ERR_DUPLICATE_BLOCK_NUMBER",
                         severity=Severity.ERROR,
@@ -694,46 +700,65 @@ def validate_gcode(
                         ),
                         raw_line=line.raw_text,
                         suggestion="Use unique ascending N block numbers to avoid ambiguous jump/restart targets.",
-                        modal_snapshot=sm.state.snapshot(),
+                        modal_snapshot=sm.state.snapshot,
                     )
-                )
-            else:
-                seen_block_numbers[line.block_number] = line.line_number
-        problems = _check_syntax_and_semantics(line, sm.state, cfg)
-        if problems:
-            diagnostics.extend(problems)
-            unmodeled_blocks += 1
-            if first_unmodeled_line is None:
-                first_unmodeled_line = line.line_number
-            envelope_is_estimate = True
-            for prob in problems:
-                not_evaluable.append(
-                    {
-                        "line": line.line_number,
-                        "scope": "block",
-                        "reason_code": prob.rule_id,
-                    }
-                )
-                if prob.rule_id != "ERR_UNSUPPORTED_GCODE":
-                    saw_syntax_or_unknown = True
-            if line.has_code("M", 2) or line.has_code("M", 30):
-                break
-            continue
-        modeled_lines += 1
-        step = sm.step(line)
-        if line.has_code("G", 92) or line.has_code("G", 43.1):
-            continue
-        diagnostics.extend(_check_g28_missing_g91(line, step.next_state))
-        diagnostics.extend(_check_tool_change(line, step.prev_state, step.next_state, cfg))
-        diagnostics.extend(_check_soft_limits(line, step, cfg))
-        diagnostics.extend(_check_safe_z_rapid(line, step.prev_state, step.next_state, cfg))
-        if not line.has_code("G", 28):
-            diagnostics.extend(_check_spindle_and_coolant(line, step.next_state, cfg))
-        diagnostics.extend(_check_arc_and_cutter_comp(line, step, cfg))
+                else:
+                    seen_block_numbers[line.block_number] = line.line_number
+            before_syntax = len(diagnostics)
+            syntax_completed = False
+            try:
+                _check_syntax_and_semantics(line, sm.state, cfg, budget)
+                syntax_completed = True
+            finally:
+                problems = diagnostics[before_syntax:]
+                if problems or not syntax_completed:
+                    # The budget may interrupt syntax checking partway through
+                    # this block, before its state can be evaluated. Preserve
+                    # the bounded evidence already recorded and identify the
+                    # rejected block even when the diagnostic budget is zero.
+                    unmodeled_blocks += 1
+                    if first_unmodeled_line is None:
+                        first_unmodeled_line = line.line_number
+                    envelope_is_estimate = True
+                    for prob in problems:
+                        not_evaluable.append(
+                            {
+                                "line": line.line_number,
+                                "scope": "block",
+                                "reason_code": prob.rule_id,
+                            }
+                        )
+                        if prob.rule_id != "ERR_UNSUPPORTED_GCODE":
+                            saw_syntax_or_unknown = True
+            if problems:
+                if line.has_code("M", 2) or line.has_code("M", 30):
+                    break
+                continue
+            modeled_lines += 1
+            step = sm.step(line)
+            if line.has_code("G", 92) or line.has_code("G", 43.1):
+                continue
+            _check_g28_missing_g91(line, step.next_state, budget)
+            _check_tool_change(line, step.prev_state, step.next_state, cfg, budget)
+            _check_soft_limits(line, step, cfg, budget)
+            _check_safe_z_rapid(line, step.prev_state, step.next_state, cfg, budget)
+            if not line.has_code("G", 28):
+                _check_spindle_and_coolant(line, step.next_state, cfg, budget)
+            _check_arc_and_cutter_comp(line, step, cfg, budget)
+
+    except _DiagnosticBudgetExhausted as exc:
+        budget_exhausted = True
+        envelope_is_estimate = True
+        budget_evidence: dict[str, object] = {
+            "line": exc.line,
+            "scope": "analysis_budget",
+            "reason_code": "BUDGET_EXHAUSTED",
+        }
+        if exc.text_budget:
+            budget_evidence["budget_kind"] = "diagnostic_text_bytes"
+        not_evaluable.append(budget_evidence)
 
     if budget_exhausted:
-        if len(diagnostics) > active_limits.max_diagnostics:
-            diagnostics = diagnostics[: active_limits.max_diagnostics]
         run_status = RunStatus.BUDGET_EXHAUSTED
         cov_status = CoverageStatus.UNKNOWN
     elif unmodeled_blocks > 0:

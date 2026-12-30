@@ -1,20 +1,10 @@
-# 90-Second Live CLI Demo Script (`scripts/demo_90s.py`)
+# 90-second offline CLI demo
 
-> Note: This document describes the runnable offline script `scripts/demo_90s.py`. No pre-recorded video file is bundled.
+Run `python scripts/demo_90s.py` from the matching candidate source checkout. This is a runnable synthetic software demonstration, not a prerecorded video or an instruction to operate a CNC.
 
-## Run Command
+1. Static arc-extremum finding: verify the built-in synthetic arc case reports a configured travel-limit finding.
+2. Equal count, different finding: use the current candidate's two intentionally distinct public synthetic fixtures with the same configured profile. Counts remain equal, while strict finding comparison reports one new and one resolved finding.
+3. Duplicate block numbers: verify the diagnostic rule appears. In this supplied fixture the analysis runs to completion and coverage is FULL, yet the findings still make the gate fail.
+4. Batch review: use the bundled versioned candidate baseline, compare full local evidence, and write redacted summaries into a temporary directory. The synthetic two-case batch intentionally reports FAIL_FINDINGS.
 
-```bash
-python scripts/demo_90s.py
-```
-
-## 4 Acts (Synthetic Fixtures Only)
-
-1. **0–15s | Single-Program Arc Overtravel (`examples/arc_overtravel.nc`)**:
-   - Runs `cncgate check` with `--dialect linuxcnc --format json --report-version 2` -> catches `ERR_SOFT_LIMIT_EXCEEDED` on arc extremum (`X=410.0`).
-2. **15–40s | Counts vs. Finding-Level Diff (`T02_compare_baseline.json` vs `T02_compare_candidate.json`)**:
-   - Shows `--match counts` returning `0` changes when error counts are equal, while `--match findings` catches `new=1, resolved=1` (`exit_code=1`).
-3. **40–70s | Duplicate Ambiguous Block Numbers (`T04_duplicate_ambiguous_blocks.nc`)**:
-   - Shows `ERR_DUPLICATE_BLOCK_NUMBER` emitted on repeated `N10` blocks (`run_status=PARTIAL`, `coverage.status=DEGRADED_POST_ERROR`).
-4. **70–90s | Bounded Batch & Redacted Index (`examples/v04-trial-project/project.toml`)**:
-   - Runs `run_batch(...)` into a temporary directory, printing `gate_decision=FAIL_FINDINGS`, case decisions, and the non-machining disclaimer.
+The demo exits zero only when its expected demonstration results are observed. This is not a machine-safety verdict. See the quickstart for explicit CLI commands and the privacy limitations of redacted output.

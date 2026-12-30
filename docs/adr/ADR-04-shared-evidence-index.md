@@ -1,6 +1,6 @@
 # ADR-04: Built-In Rule Registry & Shared Multi-Tool Evidence Index
 
-- **Status**: Accepted (V0.6 / Batch 4)
+- **Status**: Accepted (Batch 4 design; CNC-side schema tightened for 0.3.0rc1)
 - **Scope**: CG-601 (Built-in Rule Registry), CG-602 (Plugin Deferral Policy), CG-603 (Shared Evidence Index)
 
 ## Context
@@ -27,5 +27,5 @@ Manufacturing teams using `cnc-gate` alongside `stepdiff` (CAD assembly geometry
 ### 3. Independent Shared Evidence Index (`cncgate/evidence_index.py`, CG-603)
 - `SharedEvidenceIndex` (`index_schema = 1`) links independent `ToolEvidenceEntry` records for `stepdiff`, `cnc-gate`, and `plc-fat-gym` under a `work_order_id`.
 - **No Unified Green Light**: `validate_shared_evidence_index` fails closed (`ValueError`) if any unified verdict key (`overall_pass`, `overall_green`, `combined_green`, `unified_status`, `unified_verdict`, `machine_approved`, `safety_certified`) appears anywhere in the payload.
-- **No Raw Source / Path Leakage**: Fails closed if raw source keys (`raw_gcode`, `raw_line`, `step_content`, `st_source`) appear, if `artifact_ref` is absolute/UNC or uses `..` traversal, or if `artifact_sha256` is not a 64-character lowercase SHA-256 hex digest.
+- **Restrict the declared schema**: Reject raw-source/unified-verdict keys and unknown fields. Require unambiguous portable relative artifact references (reject drive-relative/absolute paths, URI schemes, traversal, reserved/device names and duplicate aliases), a lowercase 64-hex digest and real UTC timestamps. This is schema validation only, not a content check or an anonymity guarantee. CLI `evidence-index validate` explicitly returns `verification: schema_only` and `artifact_content_verified: false`. The other tool repositories are not modified by this candidate; check their compatibility separately.
 - **No Monorepo Merge**: Each tool remains an independent package with its own declared scope; the index carries an explicit `non_certification_notice`.

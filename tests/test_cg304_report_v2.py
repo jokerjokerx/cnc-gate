@@ -184,7 +184,7 @@ def test_compare_v1_vs_v2_and_v2_vs_v2(tmp_path, monkeypatch, capsys) -> None:
     )
     assert json.loads(capsys.readouterr().out) == {"has_increases": False, "changes": []}
 
-    # v2 vs v2 increase -> exit 1
+    # A public v2 counts-only summary intentionally does not establish strict provenance.
     assert (
         main(
             [
@@ -192,6 +192,24 @@ def test_compare_v1_vs_v2_and_v2_vs_v2(tmp_path, monkeypatch, capsys) -> None:
                 "v2_clean.json",
                 "v2_bad.json",
                 "--require-provenance",
+                "--increases-only",
+                "--format",
+                "json",
+            ]
+        )
+        == 2
+    )
+    strict_result = capsys.readouterr()
+    assert not strict_result.out
+    assert "provenance" in strict_result.err.lower()
+
+    # Non-strict count comparison remains available without claiming configuration identity.
+    assert (
+        main(
+            [
+                "compare",
+                "v2_clean.json",
+                "v2_bad.json",
                 "--increases-only",
                 "--format",
                 "json",

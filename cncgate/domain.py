@@ -109,12 +109,43 @@ class EffectiveProfile:
         }
 
 
-_ABORTED_OR_EXHAUSTED = {
-    RunStatus.ABORTED_INPUT_ERROR,
-    RunStatus.ABORTED_CONFIG_ERROR,
-    RunStatus.ABORTED_OUTPUT_ERROR,
-    RunStatus.BUDGET_EXHAUSTED,
-}
+def is_nonnegative_count(value: object) -> bool:
+    """Counts must be integral and nonnegative; bool is not evidence of a count."""
+    return type(value) is int and value >= 0
+
+
+def _valid_coverage(coverage: CoverageReport) -> bool:
+    if not isinstance(coverage, CoverageReport) or coverage.status not in tuple(CoverageStatus):
+        return False
+    if not all(
+        is_nonnegative_count(value)
+        for value in (coverage.total_lines, coverage.modeled_lines, coverage.unmodeled_blocks)
+    ):
+        return False
+    if coverage.modeled_lines + coverage.unmodeled_blocks > coverage.total_lines:
+        return False
+    first = coverage.first_unmodeled_line
+    if first is None:
+        if coverage.unmodeled_blocks != 0:
+            return False
+    elif (
+        type(first) is not int
+        or not 1 <= first <= coverage.total_lines
+        or coverage.unmodeled_blocks == 0
+    ):
+        return False
+    if (
+        type(coverage.envelope_is_estimate) is not bool
+        or not isinstance(coverage.not_evaluable, list)
+        or any(not isinstance(item, dict) for item in coverage.not_evaluable)
+    ):
+        return False
+    # FULL is incompatible with explicit evidence of a skipped/degraded block.
+    return coverage.status != CoverageStatus.FULL or (
+        coverage.unmodeled_blocks == 0
+        and not coverage.envelope_is_estimate
+        and not coverage.not_evaluable
+    )
 
 
 def evaluate_gate_decision(
@@ -124,10 +155,19 @@ def evaluate_gate_decision(
     warning_count: int,
 ) -> GateDecision:
     """Compute a conservative gate decision from run status, coverage, and finding counts."""
-    if run_status in _ABORTED_OR_EXHAUSTED:
+    if (
+        run_status not in (RunStatus.COMPLETED, RunStatus.PARTIAL)
+        or not is_nonnegative_count(error_count)
+        or not is_nonnegative_count(warning_count)
+        or not _valid_coverage(coverage)
+    ):
         return GateDecision.ERROR
     if error_count > 0:
         return GateDecision.FAIL_FINDINGS
-    if coverage.status != CoverageStatus.FULL or warning_count > 0:
+    if (
+        run_status != RunStatus.COMPLETED
+        or coverage.status != CoverageStatus.FULL
+        or warning_count > 0
+    ):
         return GateDecision.REVIEW_REQUIRED
     return GateDecision.PASS_SCOPE_ONLY

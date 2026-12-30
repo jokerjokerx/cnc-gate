@@ -23,13 +23,13 @@ require_full_coverage = true
 allow_warnings = false
 ```
 
-Unknown keys or non-boolean switch values are rejected with `ValueError` via `load_policy()`.
+Unknown keys or non-boolean switch values are rejected with `ValueError` via `load_policy()`. Even with a relaxed policy, incomplete execution, non-FULL coverage, invalid/inconsistent evidence, missing comparison evidence, negative or malformed counts and known errors/new/modified/ambiguous findings cannot be promoted to PASS_SCOPE_ONLY. Explicitly allowed warnings are the exception for a completed full-scope run.
 
 ## 3. Provenance, Freshness, and Redaction
 
-- Always require matching `provenance` (`checker_version`, `dialect`, `units`, `config_sha256`) and `--require-profile` in CI so reports cannot silently fall back to `builtin_example`.
-- Before uploading or sharing CI artifacts externally, generate redacted summaries with `--format json --report-version 2 --counts-only` (which strips `raw_line`, local paths, `envelope`, and `unknown_keys`).
+- Require full local v2 reports with matching checker, profile, capability/ruleset and package-source identity; each accepted input has its own digest. Use manifest `require_profile=true` and CLI `--require-provenance` for CI. Historical v1 count comparisons alone do not establish execution or coverage.
+- Generate shareable aggregate summaries with `--format json --report-version 2 --counts-only`. V2 redacted summaries omit private fingerprints and cannot serve as strict comparison inputs. Batch `--redacted` compares full local evidence in memory, writes only redacted projections and uses a new/empty output directory. Do not combine it with SARIF. Inspect output before sharing.
 
 ## 4. Software Review vs. Physical Machining
 
-`BatchPolicyDecision.human_review_record_template` explicitly sets `"physical_machine_approval": false`. A `PASS_SCOPE_ONLY` software gate means no diagnostics were emitted within CNC-Gate's declared static scope; it **never** replaces machine dry-runs, fixture verification, or controller prove-out.
+`BatchPolicyDecision.human_review_record_template` explicitly sets `"physical_machine_approval": false`. A `PASS_SCOPE_ONLY` software gate means the configured review policy accepted the completed, supported static scope (explicitly allowed warnings may remain); it **never** replaces machine dry-runs, fixture verification, or controller prove-out.

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import tomllib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
-from cncgate.domain import CoverageStatus, GateDecision, RunStatus
+from cncgate.domain import CoverageStatus, GateDecision, RunStatus, is_nonnegative_count
 
 _ALLOWED_POLICY_KEYS = {
     "policy_version",
@@ -18,18 +18,13 @@ _ALLOWED_POLICY_KEYS = {
     "allow_warnings",
 }
 
+_ALLOWED_DIFF_KEYS = {"new", "resolved", "unchanged", "modified", "ambiguous"}
+
 _DECISION_SEVERITY = {
     GateDecision.PASS_SCOPE_ONLY.value: 0,
     GateDecision.REVIEW_REQUIRED.value: 1,
     GateDecision.FAIL_FINDINGS.value: 2,
     GateDecision.ERROR.value: 3,
-}
-
-_ABORTED_OR_EXHAUSTED = {
-    RunStatus.ABORTED_INPUT_ERROR.value,
-    RunStatus.ABORTED_CONFIG_ERROR.value,
-    RunStatus.ABORTED_OUTPUT_ERROR.value,
-    RunStatus.BUDGET_EXHAUSTED.value,
 }
 
 
@@ -61,6 +56,8 @@ class CaseEvaluation:
     gate_decision: str
     reasons: list[str] = field(default_factory=list)
     diff_summary: dict[str, int] = field(default_factory=dict)
+    comparison_review_required: bool = False
+    comparison_coverage_gap: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -72,6 +69,8 @@ class CaseEvaluation:
             "gate_decision": self.gate_decision,
             "reasons": list(self.reasons),
             "diff_summary": dict(self.diff_summary),
+            "comparison_review_required": self.comparison_review_required,
+            "comparison_coverage_gap": self.comparison_coverage_gap,
         }
 
 
@@ -150,17 +149,37 @@ def evaluate_case_policy(
     error_count: int,
     warning_count: int,
     diff_summary: dict[str, int] | None = None,
+    comparison_review_required: bool = False,
+    comparison_coverage_gap: bool = False,
     policy: PolicyConfig | None = None,
 ) -> CaseEvaluation:
     """Evaluate a single case strictly read-only over its evidence."""
+    for field_name, value in (("error_count", error_count), ("warning_count", warning_count)):
+        if not is_nonnegative_count(value):
+            raise ValueError(f"{field_name} must be a nonnegative integer count.")
+    if coverage_status not in tuple(CoverageStatus):
+        raise ValueError("coverage_status must be a declared coverage status.")
+    if diff_summary is not None and (
+        not isinstance(diff_summary, dict)
+        or any(
+            key not in _ALLOWED_DIFF_KEYS or not is_nonnegative_count(value)
+            for key, value in diff_summary.items()
+        )
+    ):
+        raise ValueError(
+            "diff_summary must map known finding statuses to nonnegative integer counts."
+        )
     pol = policy or PolicyConfig()
     diff = dict(diff_summary or {})
     reasons: list[str] = []
     decision = GateDecision.PASS_SCOPE_ONLY.value
 
-    if run_status in _ABORTED_OR_EXHAUSTED:
+    if run_status not in (RunStatus.COMPLETED.value, RunStatus.PARTIAL.value):
         decision = _worst_decision(decision, GateDecision.ERROR.value)
         reasons.append(f"Execution did not complete cleanly (run_status={run_status}).")
+    elif run_status == RunStatus.PARTIAL.value:
+        decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
+        reasons.append("Run is PARTIAL; review is required even with zero findings.")
 
     if error_count > 0:
         target = (
@@ -199,9 +218,17 @@ def evaluate_case_policy(
         reasons.append(f"Diff detected {diff['ambiguous']} ambiguous finding(s).")
 
     if coverage_status != CoverageStatus.FULL.value:
-        if pol.require_full_coverage:
-            decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
+        # A relaxed policy is not evidence that unsupported analysis was completed.
+        # Keep require_full_coverage accepted for configuration compatibility.
+        decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
         reasons.append(f"Static coverage is not FULL (coverage_status={coverage_status}).")
+
+    if comparison_coverage_gap:
+        decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
+        reasons.append("Comparison coverage evidence is incomplete or inconsistent.")
+    if comparison_review_required:
+        decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
+        reasons.append("Comparison evidence requires manual review.")
 
     if warning_count > 0 and not pol.allow_warnings:
         decision = _worst_decision(decision, GateDecision.REVIEW_REQUIRED.value)
@@ -216,6 +243,8 @@ def evaluate_case_policy(
         gate_decision=decision,
         reasons=reasons,
         diff_summary=diff,
+        comparison_review_required=comparison_review_required,
+        comparison_coverage_gap=comparison_coverage_gap,
     )
 
 
@@ -238,7 +267,29 @@ def evaluate_batch_policy(
     ambiguity_present = False
     execution_errors_present = False
 
+    checked_cases: list[CaseEvaluation] = []
     for case in cases:
+        # Also guard against callers constructing CaseEvaluation directly with
+        # a stale or optimistic PASS that contradicts its own evidence.
+        recomputed = evaluate_case_policy(
+            case_id=case.case_id,
+            run_status=case.run_status,
+            coverage_status=case.coverage_status,
+            error_count=case.error_count,
+            warning_count=case.warning_count,
+            diff_summary=case.diff_summary,
+            comparison_review_required=case.comparison_review_required,
+            comparison_coverage_gap=case.comparison_coverage_gap,
+            policy=pol,
+        )
+        worst = _worst_decision(case.gate_decision, recomputed.gate_decision)
+        if worst != case.gate_decision:
+            case = replace(
+                case,
+                gate_decision=worst,
+                reasons=list(dict.fromkeys([*case.reasons, *recomputed.reasons])),
+            )
+        checked_cases.append(case)
         counts[case.gate_decision] = counts.get(case.gate_decision, 0) + 1
         overall = _worst_decision(overall, case.gate_decision)
         if (
@@ -248,11 +299,15 @@ def evaluate_batch_policy(
             or case.diff_summary.get("modified", 0) > 0
         ):
             findings_present = True
-        if case.coverage_status != CoverageStatus.FULL.value:
+        if (
+            case.coverage_status != CoverageStatus.FULL.value
+            or case.run_status == RunStatus.PARTIAL.value
+            or case.comparison_coverage_gap
+        ):
             coverage_gaps_present = True
         if case.diff_summary.get("ambiguous", 0) > 0:
             ambiguity_present = True
-        if case.run_status in _ABORTED_OR_EXHAUSTED:
+        if case.run_status not in (RunStatus.COMPLETED.value, RunStatus.PARTIAL.value):
             execution_errors_present = True
 
     review_template: dict[str, object] = {
@@ -276,6 +331,6 @@ def evaluate_batch_policy(
         coverage_gaps_present=coverage_gaps_present,
         ambiguity_present=ambiguity_present,
         execution_errors_present=execution_errors_present,
-        cases=list(cases),
+        cases=checked_cases,
         human_review_record_template=review_template,
     )

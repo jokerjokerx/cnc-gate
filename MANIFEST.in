@@ -1,13 +1,21 @@
 include LICENSE
 include CHANGELOG.md
 include README.md
-include ENGINEERING_GUIDE.md
-include .cncgate.toml
-recursive-include examples *.nc
-recursive-include tests *.py
 include README.zh-CN.md
+include ENGINEERING_GUIDE.md
 include RELEASE.md
-include docs/ci-report-comparison.md
-include docs/arc-limit.svg
-include docs/offline-review-handoff.md
-recursive-include examples/report-review *.json
+include .cncgate.toml
+recursive-include docs *.md *.csv *.svg
+recursive-include examples *.nc *.toml *.json *.md *.csv
+recursive-include scripts *.py
+recursive-include tests *.py *.json *.nc *.sarif *.toml SHA256SUMS
+# Only the nonprivate historical index and pending metadata, never old raw QA logs.
+include release-evidence/manifest.json
+include release-evidence/manifest.v1.historical.json
+include release-evidence/signed-off.md
+include release-evidence/HISTORICAL-RECORDS.md
+prune release-evidence/DX
+prune release-evidence/MCP
+prune release-evidence/QA
+include .github/scripts/smoke_wheel.py
+global-exclude *.py[cod]

@@ -1,4 +1,4 @@
-"""Verify 100% backward compatibility with the frozen v0.2.1 baseline."""
+"""Verify frozen v0.2.1 contracts, allowing only an explicit candidate version change."""
 
 from __future__ import annotations
 
@@ -31,6 +31,17 @@ def test_baseline_v021_fixture_checksums() -> None:
         assert actual_hash == expected_hash, f"Checksum mismatch for {filename}"
 
 
+def _assert_candidate_report_matches(actual, frozen):
+    # Version is intentionally bumped: old reports are not relabeled on disk.
+    assert __version__ == "0.3.0rc1"
+    assert actual["provenance"]["checker_version"] == __version__
+    assert frozen["provenance"]["checker_version"] == "0.2.1"
+    assert actual == {
+        **frozen,
+        "provenance": {**frozen["provenance"], "checker_version": __version__},
+    }
+
+
 def test_v021_profile_json_matches_frozen_snapshot(tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.chdir(tmp_path)
     assert main(["profile", "--format", "json"]) == 0
@@ -38,7 +49,7 @@ def test_v021_profile_json_matches_frozen_snapshot(tmp_path, monkeypatch, capsys
     assert not captured.err
     actual = json.loads(captured.out)
     frozen = json.loads((BASELINE_DIR / "profile.json").read_text("utf-8"))
-    assert actual == frozen
+    _assert_candidate_report_matches(actual, frozen)
     assert valid_provenance(actual["provenance"])
     assert actual["provenance"]["schema"] == 1
 
@@ -51,7 +62,7 @@ def test_v021_check_safe_part_matches_frozen_snapshot(tmp_path, monkeypatch, cap
     assert not captured.err
     actual = json.loads(captured.out)
     frozen = json.loads((BASELINE_DIR / "check_safe_part.json").read_text("utf-8"))
-    assert actual == frozen
+    _assert_candidate_report_matches(actual, frozen)
     assert valid_provenance(actual["provenance"])
 
 
@@ -65,7 +76,7 @@ def test_v021_check_unsafe_part_counts_only_matches_frozen_snapshot(
     assert not captured.err
     actual = json.loads(captured.out)
     frozen = json.loads((BASELINE_DIR / "check_unsafe_part_counts.json").read_text("utf-8"))
-    assert actual == frozen
+    _assert_candidate_report_matches(actual, frozen)
     assert valid_provenance(actual["provenance"])
 
 
@@ -80,6 +91,13 @@ def test_v021_check_arc_overtravel_sarif_matches_frozen_snapshot(
     assert not captured.err
     actual = json.loads(captured.out)
     frozen = json.loads((BASELINE_DIR / "check_arc_overtravel_linuxcnc.sarif").read_text("utf-8"))
+    actual_driver = actual["runs"][0]["tool"]["driver"]
+    frozen_driver = frozen["runs"][0]["tool"]["driver"]
+    assert __version__ == "0.3.0rc1"
+    assert actual_driver["version"] == __version__
+    assert frozen_driver["version"] == "0.2.1"
+    # Only the declared tool version is expected to differ.
+    frozen_driver["version"] = __version__
     assert actual == frozen
 
 

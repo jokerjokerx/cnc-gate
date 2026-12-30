@@ -12,4 +12,4 @@ candidate = "programs/clean_part.nc"
 [[cases]]
 case_id = "swapped_finding"
 candidate = "programs/swapped_candidate.nc"
-baseline_report = "baselines/swapped_baseline.json"
+baseline_report = "baselines/rc1/swapped_baseline.json"

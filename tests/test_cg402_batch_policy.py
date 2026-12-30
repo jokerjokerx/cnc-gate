@@ -26,9 +26,36 @@ def test_cli_compare_match_findings_exit_codes(tmp_path, monkeypatch, capsys) ->
     )
     cand_swap.write_text("G90 G21\nM03 S1000\nG00 Z50\nG01 Y500.0 F200.0\nM30\n", encoding="utf-8")
 
-    assert main(["check", str(base_nc), "--format", "json", "--out", "base.json"]) == 1
-    assert main(["check", str(cand_same), "--format", "json", "--out", "cand_same.json"]) == 1
-    assert main(["check", str(cand_swap), "--format", "json", "--out", "cand_swap.json"]) == 1
+    assert (
+        main(
+            [
+                "check",
+                str(base_nc),
+                "--format",
+                "json",
+                "--report-version",
+                "2",
+                "--out",
+                "base.json",
+            ]
+        )
+        == 1
+    )
+    assert (
+        main(
+            [
+                "check",
+                str(cand_same),
+                "--format",
+                "json",
+                "--report-version",
+                "2",
+                "--out",
+                "cand_same.json",
+            ]
+        )
+        == 1
+    )
     assert (
         main(
             [
@@ -36,6 +63,23 @@ def test_cli_compare_match_findings_exit_codes(tmp_path, monkeypatch, capsys) ->
                 str(cand_swap),
                 "--format",
                 "json",
+                "--report-version",
+                "2",
+                "--out",
+                "cand_swap.json",
+            ]
+        )
+        == 1
+    )
+    assert (
+        main(
+            [
+                "check",
+                str(cand_swap),
+                "--format",
+                "json",
+                "--report-version",
+                "2",
                 "--counts-only",
                 "--out",
                 "cand_counts.json",
@@ -206,8 +250,34 @@ def test_batch_manifest_security_boundaries_and_t13_redaction(tmp_path, capsys) 
 
 
 def test_v04_trial_project_end_to_end(tmp_path, capsys) -> None:
-    manifest = REPO_ROOT / "examples" / "v04-trial-project" / "project.toml"
-    policy = REPO_ROOT / "examples" / "v04-trial-project" / "policy.toml"
+    # Verify the real bundled user entry, not a privately patched copy.
+    trial = REPO_ROOT / "examples" / "v04-trial-project"
+    manifest = trial / "project.toml"
+    policy = trial / "policy.toml"
+    historical = json.loads((trial / "baselines" / "swapped_baseline.json").read_text("utf-8"))
+    assert historical["provenance"]["checker_version"] == "0.2.1"
+    baseline = trial / "baselines" / "rc1" / "swapped_baseline.json"
+    rebuilt = tmp_path / "reproduced-baseline.json"
+    assert (
+        main(
+            [
+                "check",
+                str(trial / "programs" / "swapped_baseline_synthetic.nc"),
+                "--config",
+                str(trial / ".cncgate.toml"),
+                "--require-profile",
+                "--format",
+                "json",
+                "--report-version",
+                "2",
+                "--out",
+                str(rebuilt),
+            ]
+        )
+        == 1
+    )
+    assert json.loads(rebuilt.read_text("utf-8")) == json.loads(baseline.read_text("utf-8"))
+    capsys.readouterr()
     out_dir = tmp_path / "trial_out"
 
     assert (
@@ -234,3 +304,12 @@ def test_v04_trial_project_end_to_end(tmp_path, capsys) -> None:
     assert by_id["swapped_finding"]["gate_decision"] == "FAIL_FINDINGS"
     assert by_id["swapped_finding"]["diff_summary"]["new"] == 1
     assert by_id["swapped_finding"]["diff_summary"]["resolved"] == 1
+
+
+def test_bundled_demo_verifies_expected_synthetic_results(capsys) -> None:
+    from scripts.demo_90s import main as demo_main
+
+    assert demo_main() == 0
+    output = capsys.readouterr().out
+    assert "Demo checks verified" in output
+    assert "gate_decision=FAIL_FINDINGS" in output

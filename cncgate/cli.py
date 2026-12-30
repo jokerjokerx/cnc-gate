@@ -25,6 +25,7 @@ from cncgate.evidence_index import (
     build_shared_evidence_index,
     validate_shared_evidence_index,
 )
+from cncgate.input_limits import read_program_text
 from cncgate.reporters.compare import (
     ReportError,
     _unique_object,
@@ -227,7 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ev_build.add_argument("--out", type=Path, required=True, help="Output index JSON path")
 
-    ev_val = ev_sub.add_parser("validate", help="Validate a shared evidence index JSON")
+    ev_val = ev_sub.add_parser(
+        "validate",
+        help="Validate index schema only; does not read or verify referenced artifacts",
+    )
     ev_val.add_argument("index_json", type=Path, help="Path to shared evidence index JSON")
     return parser
 
@@ -388,6 +392,8 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(
                     {
                         "valid": True,
+                        "verification": "schema_only",
+                        "artifact_content_verified": False,
                         "index_schema": idx.index_schema,
                         "work_order_id": idx.work_order_id,
                         "entries": len(idx.entries),
@@ -437,7 +443,7 @@ def main(argv: list[str] | None = None) -> int:
                 cfg, profile_source, unknown_keys = load_config_with_details(
                     args.config, require_profile=args.require_profile
                 )
-                gcode_text = target.read_text(encoding="utf-8-sig", errors="strict")
+                gcode_text = read_program_text(target)
                 report_v2 = analyze_gcode(
                     gcode_text,
                     dialect=args.dialect,
@@ -457,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
                     cfg, _, _ = load_config_with_details(args.config, require_profile=True)
                 else:
                     cfg = load_config(args.config)
-                gcode_text = target.read_text(encoding="utf-8-sig", errors="strict")
+                gcode_text = read_program_text(target)
                 result = validate_gcode(gcode_text, dialect=args.dialect, config=cfg)
                 if args.format == "json":
                     provenance = make_provenance(cfg, args.dialect)

@@ -1,63 +1,27 @@
 {
-  "schema_version": 1,
-  "generated_at": "2026-12-30T12:47:45Z",
-  "branch": "v0.3/batch1-baseline-capability-qa",
-  "baseline": {
-    "tag": "v0.2.1",
-    "tag_commit": "60f523c51ca004168b0ea9fd87a5dc4b8452692b",
-    "main_head_commit": "ae27e69875c865a8f9006dd68b94f839999b5499",
-    "release_assets": {
-      "cnc_gate-0.2.1-py3-none-any.whl": {
-        "sha256": "70dc1f8a35ae93a120bd82d1b849c5780a612900ee94f26036e6d69e64ff92b6",
-        "verified_against": "SHA256SUMS"
+  "schema_version": 2,
+  "status": "PENDING_INTEGRATED_CANDIDATE_EVIDENCE",
+  "candidate_version": "0.3.0rc1",
+  "candidate_evidence": null,
+  "baseline_commit": "725e8831e29cb52796f165487e00446089553c2e",
+  "historical_manifest": {
+    "path": "release-evidence/manifest.v1.historical.json",
+    "sha256": "e0258143ccf6e2b8e64bdbfd22b307ca607c72bd396b71334f11992d8bf11fc9",
+    "status": "HISTORICAL_ONLY",
+    "observed_baseline_mismatches": [
+      {
+        "path": "release-evidence/QA/execution-matrix.json",
+        "historical_sha256": "e1544a2cceb73de123187cb69e8b8de14e9b76b3ae7bbd5dda021fbf4ef1eb4d",
+        "observed_at_base_sha256": "6fff0e6051d70c6a8665d8dc76dfb77ddd6f9772497babe2bc2dd14b76d97f56"
       },
-      "cnc_gate-0.2.1.tar.gz": {
-        "sha256": "0a598b55f1f7e7a24983f25de19bb84a263048c5b2bd627fe74908bf0d589dca",
-        "verified_against": "SHA256SUMS"
+      {
+        "path": "release-evidence/DX/performance.csv",
+        "historical_sha256": "4f87d301b71e0ca2c17750da66d133b7617f8221bf5c66f8080e758cf1c22701",
+        "observed_at_base_sha256": "951f42afdf1731fc02974db12ff94fcd3e974dc419e6f824535b98f28dab0517"
       }
-    }
+    ],
+    "checked_entries": 20,
+    "matching_entries": 18
   },
-  "candidate_wheel": {
-    "filename": "cnc_gate-0.2.1-py3-none-any.whl",
-    "sha256": "e4e5dc12dd3c874443631ca2f50f59e92fb3b78a12d82da5457b04f54eac79c8",
-    "size_bytes": 43271
-  },
-  "frozen_fixtures": {
-    "tests/fixtures/baseline_v021/profile.json": "150eb7043414bdbf17d0fb67362a5035d2ec1beb555aee8f62da1721cb7b5342",
-    "tests/fixtures/baseline_v021/check_safe_part.json": "85140dd68a4e7c81317872f6b9f945127ea9e3decdd23f16784f6b0002154758",
-    "tests/fixtures/baseline_v021/check_unsafe_part_counts.json": "9933fc24979b20e5e41fef631c486eb3189b9c5cc0b6b07ada7bd830ea94f2fd",
-    "tests/fixtures/baseline_v021/check_arc_overtravel_linuxcnc.sarif": "a271d000528870e75b91cfa427a45faf90a9e8c41d3e6ee2c220e1de9f68e739",
-    "tests/fixtures/baseline_v021/SHA256SUMS": "6da9d7cf120920ba09b14c8d38ad494e6f91902aa2338d7c92eeac7119beeb90"
-  },
-  "adrs": {
-    "docs/adr/ADR-01-v021-compat-baseline.md": "9f8a181ee8247ce40953e018f1e3c290db79cacb806695ebfca8c4f25b07e63d",
-    "docs/adr/ADR-02-axes-coverage-profile.md": "6a855bd50c446d6363aa8a5ef2eeaae552ba8c0f2105645723300407454a3322",
-    "docs/adr/ADR-03-report-v2-evidence.md": "784ed2d214fc4dc727e635773b822a73fcd7581eb236141cc16e7f89666be079",
-    "docs/adr/ADR-04-shared-evidence-index.md": "0efba213207af245593fd7c6fc6ce880ca6339a86f3c2d09edc4a46c374d3606"
-  },
-  "tests": {
-    "tests/test_v021_baseline_compat.py": "2cf387150e6e25f2acab756a65dd749aef4fda9fec019bb32bfc4366f9145371",
-    "tests/test_cg304_report_v2.py": "69758c8fa9c22e3b8ad7e627ceab4a94950208eb2d3439ba91375b086a01a8e8",
-    "tests/test_cg402_batch_policy.py": "79494e9034fe2fcb08fa47ee3fae036cd77ad2a93a047b4e35641a2d0b55da67",
-    "tests/test_cg404_perf_stability.py": "0449e2f31e5efddd08b89f516db030381cd64bed2a1b11680bc1df46e8eafbec",
-    "tests/test_cg501_cg503_trial_viewer.py": "121cee12758f3257d4ec186c5c15efa931ed4ab971450306a3374adc753f2a9a",
-    "tests/test_cg601_cg603_registry_index.py": "7010fde9218f0433ba4eca9b3f0e2eb1f47ba9fdd65c98cda94aed84f550b96b"
-  },
-  "evidence": {
-    "release-evidence/DX/install-smoke.md": "a015fa8d80f1102f3b737e1ff1dfab70dff5789777ec6825a7e6027e21f7a1a9",
-    "release-evidence/QA/execution-matrix.json": "e1544a2cceb73de123187cb69e8b8de14e9b76b3ae7bbd5dda021fbf4ef1eb4d",
-    "release-evidence/MCP/tools-list.json": "98bc7ef3d9bb6d89a687547688c8813d76af129751900942487fca04f485c3d1",
-    "release-evidence/MCP/contract-checks.json": "944d2c4449bc569d265501b95a2fd3948ade4fc29c16fa9df22eb3582ac95284",
-    "release-evidence/DX/performance.csv": "4f87d301b71e0ca2c17750da66d133b7617f8221bf5c66f8080e758cf1c22701"
-  },
-  "v04_candidate_wheel": {
-    "filename": "cnc_gate-0.2.1-py3-none-any.whl",
-    "sha256": "8407df4abb3483e13467bc88177109559d9a92739ffd5f6d1a20d17fb0d85d34",
-    "size_bytes": 54734
-  },
-  "v05_candidate_wheel": {
-    "filename": "cnc_gate-0.2.1-py3-none-any.whl",
-    "sha256": "5920f88c2b54a3940622a38779b9546364e79de5050104100f0537a1ee0895ba",
-    "size_bytes": 63996
-  }
+  "instructions": "Generate new evidence with scripts/release_evidence.py build from the final clean candidate commit; verify the same commit and evidence directory. This file is a pending record, not independent sign-off."
 }
