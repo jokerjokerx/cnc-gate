@@ -76,7 +76,8 @@
 - `.\.venv\Scripts\ruff.exe format --check .`：76 files already formatted
 - `.\.venv\Scripts\pytest.exe -q`：**302 passed in 7.90s**（0 skipped, 0 deselected, 0 failed）
 - **黄金样例闭环（T01–T16）**：**16/16 全部 `SUPPORTED`**（`0 KNOWN_GAP`）
-- **Windows 清洁环境 Wheel 矩阵（Python 3.11.15 & 3.14.3，`--no-index --no-deps`）**：零运行时依赖、中文空格目录、`smoke_wheel.py`、`rules`、`batch --redacted --html`、`view`、`demo_90s.py` 全过；Linux 矩阵如实标为 `NOT_EXECUTED_LOCAL (CI-only)`
+- **Windows 清洁环境 Wheel 矩阵（Python 3.11.15 & 3.14.3，`--no-index --no-deps`）**：零运行时依赖、中文空格目录、`smoke_wheel.py`、`rules`、`batch --redacted --html`、`view`、`demo_90s.py` 全过。
+- **GitHub Actions CI（PR #25）**：`CI` Linux Python 3.11/3.12/3.13/3.14（run `52756278296`）与 `Windows wheel smoke`（run `52756278388`）全部通过（`success`）。
 - **性能实测（Windows 10 / Python 3.11.15）**：`1k` 行热中位 `161.37 ms`（`peak_rss_kib: 27632.0`）；`10k` 行热中位 `1534.66 ms`（`72232.0 KiB`）；`100k` 行在 `expanded_throughput_limits` 下热中位 `16206.52 ms`（`479800.0 KiB`），默认 `2 MB` 上限下在 `1.24 ms` 安全中止并返回 `BUDGET_EXHAUSTED / ERROR`。
 
 ---

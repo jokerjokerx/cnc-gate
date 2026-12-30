@@ -103,6 +103,8 @@ class ModalStateMachine:
         self._canned_initial_z: float = self.state.pos_z
         self._canned_r_raw: float | None = None
         self._canned_z_raw: float | None = None
+        self._canned_q_raw: float | None = None
+        self._canned_p_raw: float | None = None
 
     def _update_envelope(self, x: float, y: float, z: float) -> None:
         self.min_pos[0] = min(self.min_pos[0], x)
@@ -147,6 +149,8 @@ class ModalStateMachine:
                     self.state.canned_cycle = "G80"
                     self._canned_r_raw = None
                     self._canned_z_raw = None
+                    self._canned_q_raw = None
+                    self._canned_p_raw = None
                 elif code in (90, 91):
                     self.state.coord_mode = f"G{code}"
                 elif code in (17, 18, 19):
@@ -162,6 +166,8 @@ class ModalStateMachine:
                     self.state.canned_cycle = "G80"
                     self._canned_r_raw = None
                     self._canned_z_raw = None
+                    self._canned_q_raw = None
+                    self._canned_p_raw = None
                 elif 81 <= code <= 89:
                     self.state.motion_mode = f"G{code}"
                     if self.state.canned_cycle == "G80":
@@ -206,6 +212,7 @@ class ModalStateMachine:
         is_g92 = line.has_code("G", 92)
         if is_g28:
             self._canned_r_raw = self._canned_z_raw = None
+            self._canned_q_raw = self._canned_p_raw = None
             if self.state.canned_cycle != "G80":
                 self.state.motion_mode = "G80"
             self.state.canned_cycle = "G80"
@@ -351,6 +358,12 @@ class ModalStateMachine:
                 self._canned_r_raw = r_raw
             if z_val is not None:
                 self._canned_z_raw = z_val
+            q_raw = line.get_value("Q")
+            if q_raw is not None:
+                self._canned_q_raw = q_raw
+            p_raw = line.get_value("P")
+            if p_raw is not None:
+                self._canned_p_raw = p_raw
 
             l_raw = line.get_value("L")
             repeats = int(l_raw) if l_raw is not None else 1
@@ -391,6 +404,16 @@ class ModalStateMachine:
             and dist > 0
         ):
             self.estimated_cut_time_min += dist / scaled_feed
+        if (
+            not is_g28
+            and self.state.canned_cycle == "G82"
+            and has_arc_or_motion
+            and self._canned_p_raw is not None
+            and self._canned_p_raw > 0
+        ):
+            l_val = line.get_value("L")
+            dwell_repeats = int(l_val) if l_val is not None else 1
+            self.estimated_cut_time_min += dwell_repeats * (self._canned_p_raw / 60.0)
 
         self.state.pos_x = new_x
         self.state.pos_y = new_y

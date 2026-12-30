@@ -127,7 +127,7 @@ def test_capability_csv_covers_dialects_and_unmodeled_domains() -> None:
         "SYNTAX_EXPRESSIONS",
         "WCS_G54_1",
         "COMP_G43_TABLE",
-        "CYCLE_G82_G89",
+        "CYCLE_G84_G89",
         "FEED_G93_G95",
         "MCODE_ARBITRARY",
         "UNMODELED_COLLISION",

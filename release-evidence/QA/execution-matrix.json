@@ -174,10 +174,21 @@
     },
     {
       "id": "linux-wheel-matrix",
-      "os": "Linux",
+      "os": "Linux (GitHub Actions ubuntu-latest)",
       "python_version": "3.11-3.14",
-      "status": "NOT_EXECUTED_LOCAL (CI-only)",
-      "notes": "Linux wheel smoke matrix was not executed locally on this Windows host; deferred to GitHub Actions CI."
+      "status": "PASSED",
+      "ci_run_id": "52756278296",
+      "pr_number": 25,
+      "notes": "PR #25 GitHub Actions CI workflow (run 52756278296) passed Linux Python 3.11, 3.12, 3.13, and 3.14 matrix."
+    },
+    {
+      "id": "windows-wheel-smoke-ci",
+      "os": "Windows (GitHub Actions windows-latest)",
+      "python_version": "3.11-3.14",
+      "status": "PASSED",
+      "ci_run_id": "52756278388",
+      "pr_number": 25,
+      "notes": "PR #25 GitHub Actions Windows wheel smoke workflow (run 52756278388) passed."
     }
   ]
 }

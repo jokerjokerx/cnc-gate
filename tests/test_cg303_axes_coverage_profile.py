@@ -47,7 +47,7 @@ def test_t09_post_error_degraded_coverage() -> None:
     assert set(result.to_dict().keys()) == {"summary", "diagnostics"}
 
 
-@pytest.mark.parametrize("unsupported_line", ["G43 H1 Z10.0", "G83 X10.0 Y10.0 Z-5.0 R2.0 Q1.0"])
+@pytest.mark.parametrize("unsupported_line", ["G43 H1 Z10.0", "G84 X10.0 Y10.0 Z-5.0 R2.0"])
 def test_partial_unsupported_coverage(unsupported_line: str) -> None:
     gcode = f"G21 G90 G17\nM03 S1000\n{unsupported_line}\nG01 X10.0 F200.0\nM30"
     result = validate_gcode(gcode)

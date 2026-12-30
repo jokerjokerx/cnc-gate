@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -24,7 +25,7 @@ _GROUPS = {
     "non-modal": (4, 10, 28, 30, 52, 53, 92, 92.1, 92.2, 92.3),
 }
 _GROUP_BY_CODE = {code: name for name, codes in _GROUPS.items() for code in codes}
-_UNSUPPORTED = {10, 30, 43, 52, 54.1, 93, 95, *range(82, 90)}
+_UNSUPPORTED = {10, 30, 43, 52, 54.1, 93, 95, *range(84, 90)}
 
 
 class Severity(str, Enum):
@@ -136,7 +137,7 @@ def _check_syntax_and_semantics(
             error("ERR_MISSING_WORK_OFFSET", f"Configure G{c} in [work_offsets].")
 
     letters = {w.letter for w in line.words}
-    for ax in "XYZABIJKRPLDHTFS":
+    for ax in "XYZABIJKRPLDHTFSQ":
         if len(line.get_words(ax)) > 1:
             error(
                 "ERR_DUPLICATE_AXIS" if ax in "XYZAB" else "ERR_DUPLICATE_WORD",
@@ -187,8 +188,12 @@ def _check_syntax_and_semantics(
         or (motion is None and state.motion_mode == "G80" and state.canned_cycle == "G80")
     ) and letters.intersection("XYZAB"):
         error("ERR_INVALID_PARAMETER", "Motion is cancelled. Specify a motion code.")
-    cycle = motion == 81 or (motion is None and state.canned_cycle == "G81")
-    if cycle:
+    active_cycle_code: int | None = None
+    if motion in (81, 82, 83):
+        active_cycle_code = int(motion)
+    elif motion is None and state.canned_cycle in ("G81", "G82", "G83"):
+        active_cycle_code = int(state.canned_cycle[1:])
+    if active_cycle_code is not None:
         context_changed = any(
             group in groups and groups[group] != float(mode[1:])
             for group, mode in (
@@ -205,9 +210,24 @@ def _check_syntax_and_semantics(
         if plane != 17 or letters.intersection("ABIJK") or 53 in codes:
             error("ERR_UNSUPPORTED_GCODE", "Only G17 XYZ work-coordinate drilling is modeled.")
         if state.canned_cycle == "G80" and not {"R", "Z"} <= letters:
-            error("ERR_INVALID_PARAMETER", "The first G81 block requires R and Z.")
-        if (motion == 81 or letters.intersection("LR")) and not letters.intersection("XYZ"):
+            error(
+                "ERR_INVALID_PARAMETER",
+                f"The first G{active_cycle_code} block requires R and Z.",
+            )
+        if (motion in (81, 82, 83) or letters.intersection("LR")) and not letters.intersection(
+            "XYZ"
+        ):
             error("ERR_INVALID_PARAMETER", "A drilling block needs an axis.")
+        if active_cycle_code == 82 and "P" in letters:
+            p_val = line.get_value("P")
+            if p_val is None or not math.isfinite(p_val) or p_val < 0:
+                error("ERR_INVALID_PARAMETER", "G82 dwell P must be >= 0.")
+        if active_cycle_code == 83:
+            q_val = line.get_value("Q")
+            if state.canned_cycle != "G83" and q_val is None:
+                error("ERR_INVALID_PARAMETER", "G83 peck cycle requires positive Q.")
+            elif q_val is not None and (not math.isfinite(q_val) or q_val <= 0):
+                error("ERR_INVALID_PARAMETER", "G83 peck increment Q must be > 0.")
     elif "L" in letters:
         error("ERR_INVALID_PARAMETER", "L requires a supported cycle.")
     arc = motion in (2, 3) or (

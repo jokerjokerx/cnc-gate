@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tomllib
+from datetime import UTC, datetime
 from pathlib import Path
 
 from cncgate import __version__
@@ -18,6 +20,11 @@ from cncgate.config import (
     load_config_with_source,
 )
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
+from cncgate.evidence_index import (
+    ToolEvidenceEntry,
+    build_shared_evidence_index,
+    validate_shared_evidence_index,
+)
 from cncgate.reporters.compare import (
     ReportError,
     _unique_object,
@@ -203,6 +210,25 @@ def build_parser() -> argparse.ArgumentParser:
         "index_json", type=Path, help="Path to batch-index.json or redacted-index.json"
     )
     view_p.add_argument("--out", type=Path, required=True, help="Output HTML file path")
+
+    ev_p = subparsers.add_parser(
+        "evidence-index",
+        help="Build or validate an ADR-04 shared multi-tool evidence index",
+    )
+    ev_sub = ev_p.add_subparsers(dest="evidence_command", required=True)
+    ev_build = ev_sub.add_parser("build", help="Build a shared evidence index JSON")
+    ev_build.add_argument("--work-order", required=True, help="Work order identifier")
+    ev_build.add_argument(
+        "--entry",
+        action="append",
+        required=True,
+        dest="entries",
+        help="Entry spec: <tool>:<version>:<scope>:<status>:<artifact_path>",
+    )
+    ev_build.add_argument("--out", type=Path, required=True, help="Output index JSON path")
+
+    ev_val = ev_sub.add_parser("validate", help="Validate a shared evidence index JSON")
+    ev_val.add_argument("index_json", type=Path, help="Path to shared evidence index JSON")
     return parser
 
 
@@ -296,6 +322,81 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
         return 0
+
+    if args.command == "evidence-index":
+        if args.evidence_command == "build":
+            try:
+                built_entries: list[ToolEvidenceEntry] = []
+                input_paths: list[Path] = []
+                now_utc = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                for raw_entry in args.entries:
+                    parts = raw_entry.split(":", 4)
+                    if len(parts) != 5:
+                        raise ValueError(
+                            "Invalid --entry format; expected <tool>:<version>:<scope>:<status>:<artifact_path>."
+                        )
+                    tool_name, tool_ver, scope, status, art_raw = parts
+                    art_path = Path(art_raw)
+                    if not art_path.is_file():
+                        raise FileNotFoundError(f"Artifact file not found: {art_path}")
+                    digest = hashlib.sha256(art_path.read_bytes()).hexdigest()
+                    if art_path.is_absolute() or ".." in art_path.parts:
+                        safe_ref = art_path.name
+                    else:
+                        safe_ref = art_path.as_posix()
+                    built_entries.append(
+                        ToolEvidenceEntry(
+                            tool_name=tool_name,
+                            tool_version=tool_ver,
+                            declared_scope=scope,
+                            independent_status=status,
+                            artifact_ref=safe_ref,
+                            artifact_sha256=digest,
+                            recorded_at_utc=now_utc,
+                        )
+                    )
+                    input_paths.append(art_path)
+                payload = build_shared_evidence_index(args.work_order, built_entries)
+                write_report(
+                    args.out,
+                    json.dumps(payload, indent=2) + "\n",
+                    input_files=tuple(input_paths),
+                )
+            except (ReportOutputConflict, ValueError, FileNotFoundError, OSError) as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 2
+            _print_result(
+                json.dumps(
+                    {"work_order_id": args.work_order, "entries": len(built_entries)},
+                    indent=2,
+                ),
+                json_output=True,
+            )
+            return 0
+
+        if args.evidence_command == "validate":
+            try:
+                raw = args.index_json.read_bytes().decode("utf-8-sig")
+                data = json.loads(raw, object_pairs_hook=_unique_object)
+                if not isinstance(data, dict):
+                    raise TypeError("Shared evidence index must be a JSON object.")
+                idx = validate_shared_evidence_index(data)
+            except (ReportError, TypeError, ValueError, UnicodeDecodeError, OSError) as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 2
+            _print_result(
+                json.dumps(
+                    {
+                        "valid": True,
+                        "index_schema": idx.index_schema,
+                        "work_order_id": idx.work_order_id,
+                        "entries": len(idx.entries),
+                    },
+                    indent=2,
+                ),
+                json_output=True,
+            )
+            return 0
 
     if args.command == "batch":
         try:
