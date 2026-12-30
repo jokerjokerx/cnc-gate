@@ -1,0 +1,107 @@
+{
+  "report_schema": 2,
+  "report_kind": "local_full",
+  "run_status": "COMPLETED",
+  "gate_decision": "FAIL_FINDINGS",
+  "coverage": {
+    "status": "FULL",
+    "total_lines": 9,
+    "modeled_lines": 9,
+    "unmodeled_blocks": 0,
+    "first_unmodeled_line": null,
+    "envelope_is_estimate": false,
+    "not_evaluable": []
+  },
+  "effective_profile": {
+    "source": "explicit",
+    "strict_source": true,
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "d572de874a75dbc750ea3caf07918b6ff0613a94b74e10c3189a5c637101920a",
+    "profile_id": null,
+    "unknown_keys": []
+  },
+  "summary": {
+    "total_lines": 9,
+    "errors": 1,
+    "warnings": 0,
+    "exit_code": 1,
+    "tools_used": [
+      1
+    ],
+    "estimated_cut_time_min": 0.625,
+    "envelope": {
+      "min": {
+        "x": 0.0,
+        "y": 0.0,
+        "z": 50.0
+      },
+      "max": {
+        "x": 250.0,
+        "y": 0.0,
+        "z": 50.0
+      }
+    }
+  },
+  "diagnostics": [
+    {
+      "line": 6,
+      "rule_id": "ERR_SOFT_LIMIT_EXCEEDED",
+      "severity": "ERROR",
+      "message": "X-axis position 250.000 exceeds soft limits [-200.0, 200.0].",
+      "raw_line": "G01 X250.0 F400.0",
+      "suggestion": "Adjust X coordinate or work offset (G54) within [-200.0, 200.0].",
+      "modal_snapshot": {
+        "motion_mode": "G01",
+        "coord_mode": "G90",
+        "arc_center_mode": "G91.1",
+        "plane": "G17",
+        "units": "G21",
+        "cutter_comp": "G40",
+        "length_comp": "G49",
+        "canned_cycle": "G80",
+        "wcs": "G54",
+        "spindle_state": "M03",
+        "coolant_state": "M09",
+        "spindle_speed": 8000.0,
+        "feed_rate": 400.0,
+        "tool_number": 1,
+        "tool_h_offset": 0,
+        "tool_d_offset": 0,
+        "g92_offset": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tool_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "g53": false,
+        "pos": {
+          "x": 250.0,
+          "y": 0.0,
+          "z": 50.0,
+          "a": 0.0,
+          "b": 0.0
+        }
+      }
+    }
+  ],
+  "redaction": {
+    "mode": "local_full",
+    "shareable": false
+  },
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.2.1",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "d572de874a75dbc750ea3caf07918b6ff0613a94b74e10c3189a5c637101920a",
+    "ruleset_revision": "v0.3-static-1",
+    "capability_revision": "v1"
+  }
+}

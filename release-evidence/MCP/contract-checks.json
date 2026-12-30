@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-30T12:22:00Z",
+  "checks": {
+    "config_path_rejection": {
+      "validate": {
+        "error_code": "ERR_MCP_CONFIG_PATH_FORBIDDEN",
+        "run_status": "ABORTED_CONFIG_ERROR",
+        "gate_decision": "ERROR",
+        "message": "Direct config_path is disabled in MCP mode; select a pre-registered profile_id."
+      },
+      "simulate_trace": {
+        "error_code": "ERR_MCP_CONFIG_PATH_FORBIDDEN",
+        "run_status": "ABORTED_CONFIG_ERROR",
+        "gate_decision": "ERROR",
+        "message": "Direct config_path is disabled in MCP mode; select a pre-registered profile_id."
+      },
+      "suggest_fix": {
+        "error_code": "ERR_MCP_CONFIG_PATH_FORBIDDEN",
+        "run_status": "ABORTED_CONFIG_ERROR",
+        "gate_decision": "ERROR",
+        "message": "Direct config_path is disabled in MCP mode; select a pre-registered profile_id."
+      }
+    },
+    "unknown_profile_rejection": {
+      "error_code": "ERR_MCP_UNKNOWN_PROFILE",
+      "run_status": "ABORTED_CONFIG_ERROR",
+      "gate_decision": "ERROR",
+      "message": "Unknown profile_id 'nonexistent_machine'."
+    },
+    "custom_profile_acceptance": {
+      "summary": {
+        "total_lines": 2,
+        "errors": 1,
+        "warnings": 0,
+        "exit_code": 1,
+        "tools_used": [],
+        "estimated_cut_time_min": 0.0,
+        "envelope": {
+          "min": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 50.0
+          },
+          "max": {
+            "x": 150.0,
+            "y": 0.0,
+            "z": 50.0
+          }
+        }
+      },
+      "diagnostics": [
+        {
+          "line": 2,
+          "rule_id": "ERR_SOFT_LIMIT_EXCEEDED",
+          "severity": "ERROR",
+          "message": "X-axis position 150.000 exceeds soft limits [-100.0, 100.0].",
+          "raw_line": "G00 X150.0",
+          "suggestion": "Adjust X coordinate or work offset (G54) within [-100.0, 100.0].",
+          "modal_snapshot": {
+            "motion_mode": "G00",
+            "coord_mode": "G90",
+            "arc_center_mode": "G91.1",
+            "plane": "G17",
+            "units": "G21",
+            "cutter_comp": "G40",
+            "length_comp": "G49",
+            "canned_cycle": "G80",
+            "wcs": "G54",
+            "spindle_state": "M05",
+            "coolant_state": "M09",
+            "spindle_speed": 0.0,
+            "feed_rate": 0.0,
+            "tool_number": 0,
+            "tool_h_offset": 0,
+            "tool_d_offset": 0,
+            "g92_offset": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "tool_offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "g53": false,
+            "pos": {
+              "x": 150.0,
+              "y": 0.0,
+              "z": 50.0,
+              "a": 0.0,
+              "b": 0.0
+            }
+          }
+        }
+      ],
+      "run_status": "COMPLETED",
+      "gate_decision": "FAIL_FINDINGS",
+      "coverage": {
+        "status": "FULL",
+        "total_lines": 2,
+        "modeled_lines": 2,
+        "unmodeled_blocks": 0,
+        "first_unmodeled_line": null,
+        "envelope_is_estimate": false,
+        "not_evaluable": []
+      },
+      "effective_profile": {
+        "source": "explicit",
+        "strict_source": true,
+        "dialect": "fanuc",
+        "units": "mm",
+        "config_sha256": "a7253259d8b7e15be06f094b06d3d54faeb5f40f40cb76936ece87a1c18c4f57",
+        "profile_id": "small_mill",
+        "unknown_keys": []
+      },
+      "provenance": {
+        "schema": 1,
+        "checker_version": "0.2.1",
+        "dialect": "fanuc",
+        "units": "mm",
+        "config_sha256": "a7253259d8b7e15be06f094b06d3d54faeb5f40f40cb76936ece87a1c18c4f57",
+        "ruleset_revision": "v0.3-static-1",
+        "capability_revision": "v1"
+      }
+    },
+    "budget_exhausted": {
+      "summary": {
+        "total_lines": 3,
+        "errors": 0,
+        "warnings": 0,
+        "exit_code": 0,
+        "tools_used": [],
+        "estimated_cut_time_min": 0.0,
+        "envelope": {
+          "min": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 50.0
+          },
+          "max": {
+            "x": 0.0,
+            "y": 0.0,
+            "z": 50.0
+          }
+        }
+      },
+      "diagnostics": [],
+      "run_status": "BUDGET_EXHAUSTED",
+      "gate_decision": "ERROR",
+      "coverage": {
+        "status": "UNKNOWN",
+        "total_lines": 3,
+        "modeled_lines": 0,
+        "unmodeled_blocks": 0,
+        "first_unmodeled_line": null,
+        "envelope_is_estimate": true,
+        "not_evaluable": [
+          {
+            "line": 2,
+            "scope": "analysis_budget",
+            "reason_code": "BUDGET_EXHAUSTED"
+          }
+        ]
+      },
+      "effective_profile": {
+        "source": "builtin_example",
+        "strict_source": false,
+        "dialect": "fanuc",
+        "units": "mm",
+        "config_sha256": "217f2c61f7b26549fc245cc69f56206766f5166a78ba959977ab7ec644357832",
+        "profile_id": "builtin_example",
+        "unknown_keys": []
+      },
+      "provenance": {
+        "schema": 1,
+        "checker_version": "0.2.1",
+        "dialect": "fanuc",
+        "units": "mm",
+        "config_sha256": "217f2c61f7b26549fc245cc69f56206766f5166a78ba959977ab7ec644357832",
+        "ruleset_revision": "v0.3-static-1",
+        "capability_revision": "v1"
+      }
+    },
+    "service_parity": {
+      "summary_equal": true,
+      "diagnostics_equal": true,
+      "run_status_equal": true,
+      "gate_decision_equal": true,
+      "coverage_equal": true,
+      "effective_profile_equal": true
+    }
+  }
+}

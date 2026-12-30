@@ -4,7 +4,10 @@
 [![Python](https://img.shields.io/badge/Python-3.11%20to%203.14-31688e)](pyproject.toml)
 [![License](https://img.shields.io/badge/license-MIT-187f69)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/jokerjokerx-cnc-gate-hu29e3?v=999fc34774e16c006ffb52f0f976b97f)](https://m8ven.ai/mcp/jokerjokerx-cnc-gate-hu29e3?s=readme)
-[简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
+[简体中文](README.zh-CN.md) · [Releases](https://github.com/jokerjokerx/cnc-gate/releases) · [Capability Matrix](docs/capability-matrix.md) · [Report a missed check](https://github.com/jokerjokerx/cnc-gate/issues/new/choose)
+
+> [!NOTE]
+> The M8ven badge above reflects third-party directory metadata only and is **not** a quality, physical-collision, or machine-safety certification.
 
 **Lint CNC G-code locally, in CI, or from an MCP client.** The Python CLI has no runtime dependencies. It reads a program and a machine profile, then reports line numbers, rule IDs and machine state.
 
@@ -195,7 +198,7 @@ strict_cutter_comp = true
 
 ## Simulation scope
 
-The dialect switch selects a shared subset with Siemens numeric assignment parsing. Offset and cycle tests use the [LinuxCNC G-code reference](https://linuxcnc.org/docs/stable/html/gcode/g-code.html). Check controller-specific behavior independently.
+See the [Capability Matrix](docs/capability-matrix.md) and machine-readable [capability.csv](docs/capability.csv) for the full feature-by-feature inventory. The dialect switch selects a shared subset with Siemens numeric assignment parsing. Offset and cycle tests use the [LinuxCNC G-code reference](https://linuxcnc.org/docs/stable/html/gcode/g-code.html). Check controller-specific behavior independently.
 
 - Coordinates start at X/Y/A/B zero and Z equal to safe_z. The default feed mode is G94. Time estimates cover modeled feed paths only.
 - The current working directory supplies .cncgate.toml unless an explicit path is passed. XYZ work offsets use machine units. G54 through G59 default to zero. G59.1 through G59.3 need explicit entries with quoted keys such as "G59.3" under [work_offsets].
@@ -216,9 +219,11 @@ cncgate-mcp
 ```
 
 Exposed tools:
-- `validate(gcode, dialect, config_path)`
-- `simulate_trace(gcode, dialect, config_path)`
-- `suggest_fix(gcode, line_number, dialect, config_path)`
+- `validate(gcode, dialect, profile_id, config_path)`
+- `simulate_trace(gcode, dialect, profile_id, config_path)`
+- `suggest_fix(gcode, line_number, dialect, profile_id, config_path)`
+
+MCP calls select from pre-registered profiles via `profile_id` (default `builtin_example`). Passing `config_path` is disabled in MCP mode (`ERR_MCP_CONFIG_PATH_FORBIDDEN`) so untrusted callers cannot probe local filesystem paths. For CLI runs, `--report-version 2` emits opt-in Report v2 JSON (including `run_status`, `gate_decision`, `coverage`, and `effective_profile`), `--require-profile` requires an explicit or working-directory `.cncgate.toml`, `compare --match findings` compares normalized finding anchors across full reports, `cncgate batch <manifest.toml> --out-dir <dir>` runs bounded multi-program validation and CI policy gating (see `docs/ci-batch-policy.md`), `cncgate rules` lists built-in rule packs, and `cncgate view <index.json> --out <review.html>` renders a script-free HTML review aid. See [10-minute offline quickstart](docs/quickstart-10min.md) and [pilot trial protocol](docs/trial-protocol.md).
 
 ## Reviewing something other than G-code?
 

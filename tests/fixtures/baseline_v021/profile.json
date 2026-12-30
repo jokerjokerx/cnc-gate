@@ -1,0 +1,15 @@
+{
+  "source": "builtin_example",
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.2.1",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "217f2c61f7b26549fc245cc69f56206766f5166a78ba959977ab7ec644357832"
+  },
+  "rules": {
+    "require_coolant_on_cut": false,
+    "strict_cutter_comp": true
+  },
+  "note": "Built-in example defaults only; no config file was loaded."
+}

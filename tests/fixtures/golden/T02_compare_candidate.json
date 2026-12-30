@@ -1,0 +1,24 @@
+{
+  "summary": {
+    "total_lines": 9,
+    "errors": 1,
+    "warnings": 0,
+    "exit_code": 1
+  },
+  "diagnostics": [
+    {
+      "line": 8,
+      "rule_id": "ERR_SOFT_LIMIT_EXCEEDED",
+      "severity": "ERROR",
+      "message": "Y-axis position -320.000 exceeds soft limits [-250.0, 250.0].",
+      "raw_line": "G01 Y-320.0 F200.0"
+    }
+  ],
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.2.1",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+  }
+}

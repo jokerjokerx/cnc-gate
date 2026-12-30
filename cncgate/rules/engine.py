@@ -7,6 +7,7 @@ from enum import Enum
 
 from cncgate.config import GateConfig
 from cncgate.dialects.parser import GCodeLine, parse_gcode
+from cncgate.domain import AnalysisLimits, CoverageReport, CoverageStatus, RunStatus
 from cncgate.state_machine.modal import ModalState, ModalStateMachine, StepResult
 
 _GROUPS = {
@@ -60,6 +61,8 @@ class ValidationResult:
     tools_used: list[int] = field(default_factory=list)
     estimated_cut_time_min: float = 0.0
     total_lines: int = 0
+    run_status: RunStatus = RunStatus.COMPLETED
+    coverage: CoverageReport = field(default_factory=CoverageReport)
 
     @property
     def error_count(self) -> int:
@@ -561,25 +564,142 @@ def validate_gcode(
     gcode_text: str,
     dialect: str | None = None,
     config: GateConfig | None = None,
+    *,
+    limits: AnalysisLimits | None = None,
 ) -> ValidationResult:
     """Validate G-code text against safety rules and return ValidationResult."""
     cfg = config or GateConfig()
     active_dialect = (dialect or cfg.dialect).lower()
-    lines = parse_gcode(gcode_text, dialect=active_dialect)
+    active_limits = limits or AnalysisLimits()
     sm = ModalStateMachine(config=cfg)
     diagnostics: list[Diagnostic] = []
+    not_evaluable: list[dict[str, object]] = []
+    seen_block_numbers: dict[int, int] = {}
+    modeled_lines = 0
+    unmodeled_blocks = 0
+    first_unmodeled_line: int | None = None
+    envelope_is_estimate = False
+    saw_syntax_or_unknown = False
+    budget_exhausted = False
+
+    def _build_envelope() -> dict[str, dict[str, float]]:
+        return {
+            "min": {
+                "x": round(sm.min_pos[0], 4),
+                "y": round(sm.min_pos[1], 4),
+                "z": round(sm.min_pos[2], 4),
+            },
+            "max": {
+                "x": round(sm.max_pos[0], 4),
+                "y": round(sm.max_pos[1], 4),
+                "z": round(sm.max_pos[2], 4),
+            },
+        }
+
+    if len(gcode_text.encode("utf-8")) > active_limits.max_bytes:
+        not_evaluable.append(
+            {"line": None, "scope": "analysis_budget", "reason_code": "BUDGET_EXHAUSTED"}
+        )
+        return ValidationResult(
+            diagnostics=[],
+            envelope=_build_envelope(),
+            tools_used=sm.tools_used,
+            estimated_cut_time_min=sm.estimated_cut_time_min,
+            total_lines=0,
+            run_status=RunStatus.BUDGET_EXHAUSTED,
+            coverage=CoverageReport(
+                status=CoverageStatus.UNKNOWN,
+                total_lines=0,
+                modeled_lines=0,
+                unmodeled_blocks=0,
+                first_unmodeled_line=None,
+                envelope_is_estimate=True,
+                not_evaluable=not_evaluable,
+            ),
+        )
+
+    lines = parse_gcode(gcode_text, dialect=active_dialect)
+    if len(lines) > active_limits.max_lines:
+        not_evaluable.append(
+            {
+                "line": active_limits.max_lines + 1,
+                "scope": "analysis_budget",
+                "reason_code": "BUDGET_EXHAUSTED",
+            }
+        )
+        return ValidationResult(
+            diagnostics=[],
+            envelope=_build_envelope(),
+            tools_used=sm.tools_used,
+            estimated_cut_time_min=sm.estimated_cut_time_min,
+            total_lines=len(lines),
+            run_status=RunStatus.BUDGET_EXHAUSTED,
+            coverage=CoverageReport(
+                status=CoverageStatus.UNKNOWN,
+                total_lines=len(lines),
+                modeled_lines=0,
+                unmodeled_blocks=0,
+                first_unmodeled_line=None,
+                envelope_is_estimate=True,
+                not_evaluable=not_evaluable,
+            ),
+        )
 
     for line in lines:
+        if len(diagnostics) >= active_limits.max_diagnostics:
+            budget_exhausted = True
+            envelope_is_estimate = True
+            not_evaluable.append(
+                {
+                    "line": line.line_number,
+                    "scope": "analysis_budget",
+                    "reason_code": "BUDGET_EXHAUSTED",
+                }
+            )
+            break
         if sm.state.program_ended:
             break
         if not line.words and not line.unparsed_tokens:
             continue
+        if line.block_number is not None:
+            if line.block_number in seen_block_numbers:
+                diagnostics.append(
+                    Diagnostic(
+                        line=line.line_number,
+                        rule_id="ERR_DUPLICATE_BLOCK_NUMBER",
+                        severity=Severity.ERROR,
+                        message=(
+                            f"Duplicate block number N{line.block_number} "
+                            f"(first seen on line {seen_block_numbers[line.block_number]})."
+                        ),
+                        raw_line=line.raw_text,
+                        suggestion="Use unique ascending N block numbers to avoid ambiguous jump/restart targets.",
+                        modal_snapshot=sm.state.snapshot(),
+                    )
+                )
+            else:
+                seen_block_numbers[line.block_number] = line.line_number
         problems = _check_syntax_and_semantics(line, sm.state, cfg)
         if problems:
             diagnostics.extend(problems)
+            unmodeled_blocks += 1
+            if first_unmodeled_line is None:
+                first_unmodeled_line = line.line_number
+            envelope_is_estimate = True
+            for prob in problems:
+                not_evaluable.append(
+                    {
+                        "line": line.line_number,
+                        "scope": "block",
+                        "reason_code": prob.rule_id,
+                    }
+                )
+                if prob.rule_id != "ERR_UNSUPPORTED_GCODE":
+                    saw_syntax_or_unknown = True
             if line.has_code("M", 2) or line.has_code("M", 30):
                 break
             continue
+        modeled_lines += 1
         step = sm.step(line)
         if line.has_code("G", 92) or line.has_code("G", 43.1):
             continue
@@ -591,23 +711,38 @@ def validate_gcode(
             diagnostics.extend(_check_spindle_and_coolant(line, step.next_state, cfg))
         diagnostics.extend(_check_arc_and_cutter_comp(line, step, cfg))
 
-    envelope = {
-        "min": {
-            "x": round(sm.min_pos[0], 4),
-            "y": round(sm.min_pos[1], 4),
-            "z": round(sm.min_pos[2], 4),
-        },
-        "max": {
-            "x": round(sm.max_pos[0], 4),
-            "y": round(sm.max_pos[1], 4),
-            "z": round(sm.max_pos[2], 4),
-        },
-    }
+    if budget_exhausted:
+        if len(diagnostics) > active_limits.max_diagnostics:
+            diagnostics = diagnostics[: active_limits.max_diagnostics]
+        run_status = RunStatus.BUDGET_EXHAUSTED
+        cov_status = CoverageStatus.UNKNOWN
+    elif unmodeled_blocks > 0:
+        run_status = RunStatus.PARTIAL
+        cov_status = (
+            CoverageStatus.DEGRADED_POST_ERROR
+            if saw_syntax_or_unknown
+            else CoverageStatus.PARTIAL_UNSUPPORTED
+        )
+    else:
+        run_status = RunStatus.COMPLETED
+        cov_status = CoverageStatus.FULL
+
+    coverage = CoverageReport(
+        status=cov_status,
+        total_lines=len(lines),
+        modeled_lines=modeled_lines,
+        unmodeled_blocks=unmodeled_blocks,
+        first_unmodeled_line=first_unmodeled_line,
+        envelope_is_estimate=envelope_is_estimate,
+        not_evaluable=not_evaluable,
+    )
 
     return ValidationResult(
         diagnostics=diagnostics,
-        envelope=envelope,
+        envelope=_build_envelope(),
         tools_used=sm.tools_used,
         estimated_cut_time_min=sm.estimated_cut_time_min,
         total_lines=len(lines),
+        run_status=run_status,
+        coverage=coverage,
     )

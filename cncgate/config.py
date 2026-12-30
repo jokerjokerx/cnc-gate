@@ -6,12 +6,23 @@ import math
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
 
 from cncgate.dialects.parser import SUPPORTED_DIALECTS
+from cncgate.domain import ProfileSource
 
 DEFAULT_CONFIG_PATH = Path(".cncgate.toml")
-ProfileSource = Literal["explicit", "working_directory", "builtin_example"]
+
+_KNOWN_SECTIONS = frozenset({"machine", "limits", "tools", "rules", "work_offsets", "reference"})
+_KNOWN_SECTION_KEYS: dict[str, frozenset[str]] = {
+    "machine": frozenset({"dialect", "units", "safe_z", "tool_change_z"}),
+    "limits": frozenset({"x", "y", "z", "a", "b"}),
+    "rules": frozenset({"require_coolant_on_cut", "strict_cutter_comp"}),
+    "reference": frozenset({"x", "y", "z", "a", "b"}),
+}
+
+
+class ProfileSourceError(ValueError):
+    """Raised when a strict profile source requirement is not satisfied."""
 
 
 @dataclass
@@ -63,6 +74,21 @@ def _require_finite_float(val: object, name: str) -> float:
     return fval
 
 
+def _find_unknown_keys(data: dict[str, object]) -> list[str]:
+    """Return sorted unknown top-level and known-section keys in parsed TOML data."""
+    unknown: list[str] = []
+    for key in sorted(data):
+        if key not in _KNOWN_SECTIONS:
+            unknown.append(key)
+    for section, allowed in _KNOWN_SECTION_KEYS.items():
+        sub = data.get(section)
+        if isinstance(sub, dict):
+            for key in sorted(sub):
+                if key not in allowed:
+                    unknown.append(f"{section}.{key}")
+    return unknown
+
+
 def load_config(config_path: str | Path | None = None) -> GateConfig:
     """Load and validate GateConfig from a TOML file, or return defaults if not provided."""
     return load_config_with_source(config_path)[0]
@@ -70,8 +96,26 @@ def load_config(config_path: str | Path | None = None) -> GateConfig:
 
 def load_config_with_source(
     config_path: str | Path | None = None,
+    *,
+    require_profile: bool = False,
+    reject_unknown_keys: bool = False,
 ) -> tuple[GateConfig, ProfileSource]:
     """Use the same selection and validation rules for checks and profile inspection."""
+    cfg, source, _ = load_config_with_details(
+        config_path,
+        require_profile=require_profile,
+        reject_unknown_keys=reject_unknown_keys,
+    )
+    return cfg, source
+
+
+def load_config_with_details(
+    config_path: str | Path | None = None,
+    *,
+    require_profile: bool = False,
+    reject_unknown_keys: bool = False,
+) -> tuple[GateConfig, ProfileSource, list[str]]:
+    """Load GateConfig along with its resolved source and any unknown TOML keys."""
     cfg = GateConfig()
     source: ProfileSource = "explicit"
     if config_path is None:
@@ -79,7 +123,11 @@ def load_config_with_source(
         try:
             DEFAULT_CONFIG_PATH.lstat()
         except FileNotFoundError:
-            return cfg, "builtin_example"
+            if require_profile:
+                raise ProfileSourceError(
+                    "Explicit or working-directory .cncgate.toml profile is required."
+                ) from None
+            return cfg, "builtin_example", []
         config_path = DEFAULT_CONFIG_PATH
         source = "working_directory"
 
@@ -89,6 +137,10 @@ def load_config_with_source(
             data = tomllib.load(f)
     except FileNotFoundError as exc:
         raise FileNotFoundError(f"Config file not found: {path}") from exc
+
+    unknown_keys = _find_unknown_keys(data)
+    if reject_unknown_keys and unknown_keys:
+        raise ValueError(f"Unknown configuration key(s): {', '.join(unknown_keys)}")
 
     for section in ("machine", "limits", "tools", "rules", "work_offsets", "reference"):
         if section in data and not isinstance(data[section], dict):
@@ -164,4 +216,4 @@ def load_config_with_source(
         oz = _require_finite_float(vals[2], f"work_offsets.{wcs}[2]")
         cfg.work_offsets[wcs.upper()] = (ox, oy, oz)
 
-    return cfg, source
+    return cfg, source, unknown_keys

@@ -1,0 +1,18 @@
+case_id,category,baseline_v021_status,target_milestone,expected_summary,actual_v04_summary,result_status,denominator
+CG-GOLD-T01,T01_safe_nominal_program,SUPPORTED,V0.2.1,"exit=0; errors=0; warnings=0","exit=0; errors=0; warnings=0",PASS,16
+CG-GOLD-T02,T02_compare_finding_level_diff,SUPPORTED,V0.4,"--match findings exit=1 (new=1, resolved=1); --match counts exit=0","--match findings exit=1 (new=1, resolved=1); --match counts exit=0",PASS,16
+CG-GOLD-T03,T03_overtravel_soft_limits,SUPPORTED,V0.2.1,"exit=1; errors=2 (ERR_SOFT_LIMIT_EXCEEDED x2)","exit=1; errors=2 (ERR_SOFT_LIMIT_EXCEEDED x2)",PASS,16
+CG-GOLD-T04,T04_duplicate_ambiguous_blocks,SUPPORTED,V0.4,"exit=1; errors=2 (ERR_DUPLICATE_BLOCK_NUMBER lines 7, 9)","exit=1; errors=2 (ERR_DUPLICATE_BLOCK_NUMBER lines 7, 9)",PASS,16
+CG-GOLD-T05,T05_spindle_feed_coolant_safety,SUPPORTED,V0.2.1,"exit=1; errors=2; warnings=1","exit=1; errors=2; warnings=1",PASS,16
+CG-GOLD-T06,T06_cutter_comp_and_arc_geometry,SUPPORTED,V0.2.1,"exit=1; errors=3 (arc+comp+unknown offset)","exit=1; errors=3 (arc+comp+unknown offset)",PASS,16
+CG-GOLD-T07,T07_tool_change_safety,SUPPORTED,V0.2.1,"exit=1; errors=2 (spindle_on + low_z)","exit=1; errors=2 (spindle_on + low_z)",PASS,16
+CG-GOLD-T08,T08_multi_dialect_parsing,SUPPORTED,V0.2.1,"exit=0; errors=0 (siemens840d X=0.0)","exit=0; errors=0 (siemens840d X=0.0)",PASS,16
+CG-GOLD-T09,T09_post_error_unknown_propagation,SUPPORTED,V0.3,"exit=1 + explicit CoverageStatus=DEGRADED_POST_ERROR","exit=1; run_status=PARTIAL; first_unmodeled_line=7; envelope_is_estimate=True",PASS,16
+CG-GOLD-T10,T10_modal_state_and_wcs_boundaries,SUPPORTED,V0.2.1,"exit=0; errors=0 (G55/G91/G81/G80)","exit=0; errors=0 (G55/G91/G81/G80)",PASS,16
+CG-GOLD-T11,T11_malformed_config_and_duplicate_json,SUPPORTED,V0.2.1,"profile_exit=2 (TOMLDecodeError); compare_exit=2 (dup key)","profile_exit=2; compare_exit=2",PASS,16
+CG-GOLD-T12,T12_cli_exit_codes_and_output_conflict,SUPPORTED,V0.2.1,"check_exit=2 (warn only); out_conflict_exit=1","check_exit=2; out_conflict_exit=1",PASS,16
+CG-GOLD-T13,T13_redaction_and_sensitive_sentinels,SUPPORTED,V0.3,"sentinels redacted in v2 redacted JSON","format_v2_redacted_json zero FICTIONAL-CUSTOMER-ACME & FICTIONAL_SECRET_PATH leakage",PASS,16
+CG-GOLD-T14,T14_mcp_out_of_scope_config_path,SUPPORTED,V0.3,"out-of-scope config_path blocked fail-closed","ERR_MCP_CONFIG_PATH_FORBIDDEN; ABORTED_CONFIG_ERROR; gate_decision=ERROR",PASS,16
+CG-GOLD-T15,T15_unicode_and_bom_encoding,SUPPORTED,V0.2.1,"exit=0; UTF-8 BOM + Chinese comments","exit=0; UTF-8 BOM + Chinese comments",PASS,16
+CG-GOLD-T16,T16_provenance_and_counts_only_schema,SUPPORTED,V0.2.1,"compare --require-provenance exit=2 on mismatch","compare --require-provenance exit=2 on mismatch",PASS,16
+SUMMARY,ALL_16_CATEGORIES,16_SUPPORTED_0_KNOWN_GAP,V0.4_CLOSURE,"denominator=16; supported_pass=16; supported_fail=0; known_gap=0","18/18 pytest assertions passed (16 SUPPORTED + 0 KNOWN_GAP + 2 schema/sha256)",PASS,16

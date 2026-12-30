@@ -1,4 +1,4 @@
-"""Compare saved offline reports by severity and rule, not by source line."""
+"""Compare saved offline reports by rule counts or individual findings."""
 
 from __future__ import annotations
 
@@ -8,11 +8,8 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
+from cncgate.reporters.finding_diff import FindingChangeSet, ReportError, diff_findings
 from cncgate.reporters.provenance import Provenance, valid_provenance
-
-
-class ReportError(ValueError):
-    """An input could not be read as a consistent CNC-Gate diagnostic report."""
 
 
 class RuleChange(NamedTuple):
@@ -43,19 +40,30 @@ def _decode_report(raw: bytes) -> str:
     return raw.decode("utf-8-sig")
 
 
-def _read(path: Path, *, check_status: bool) -> tuple[Counter[tuple[str, str]], Provenance | None]:
+def _read_report(
+    path: Path, *, check_status: bool
+) -> tuple[dict[str, object], Counter[tuple[str, str]], Provenance | None, int]:
     try:
         report = json.loads(_decode_report(path.read_bytes()), object_pairs_hook=_unique_object)
     except (OSError, ValueError, RecursionError) as exc:
         raise ReportError(f"{path}: cannot read report: {exc}") from exc
     if not isinstance(report, dict) or not isinstance(report.get("summary"), dict):
         raise ReportError(f"{path}: expected a CNC-Gate JSON report with a summary")
+    report_schema = report.get("report_schema", 1)
+    if type(report_schema) is not int or report_schema not in (1, 2):
+        raise ReportError(f"{path}: unsupported report_schema {report_schema!r}")
+    if report_schema == 2 and check_status:
+        run_status = report.get("run_status")
+        if run_status not in ("COMPLETED", "PARTIAL"):
+            raise ReportError(
+                f"{path}: cannot compare aborted or incomplete v2 report (run_status={run_status!r})"
+            )
     diagnostics = report.get("diagnostics")
     if not isinstance(diagnostics, list):
         raise ReportError(f"{path}: expected a diagnostics list")
 
-    counts = Counter()
-    totals = Counter()
+    counts: Counter[tuple[str, str]] = Counter()
+    totals: Counter[str] = Counter()
     for index, item in enumerate(diagnostics):
         if not isinstance(item, dict):
             raise ReportError(f"{path}: diagnostics[{index}] must be an object")
@@ -78,14 +86,28 @@ def _read(path: Path, *, check_status: bool) -> tuple[Counter[tuple[str, str]], 
             raise ReportError(f"{path}: summary.exit_code must be {expected} for these diagnostics")
     if "provenance" in report and not valid_provenance(report["provenance"]):
         raise ReportError(f"{path}: invalid or unsupported report provenance")
-    return counts, report.get("provenance")
+    return report, counts, report.get("provenance"), report_schema
 
 
-def compare_with_provenance(
-    baseline: Path, candidate: Path, *, require_provenance: bool = False
-) -> tuple[list[RuleChange], str | None]:
-    before, base_info = _read(baseline, check_status=require_provenance)
-    after, candidate_info = _read(candidate, check_status=require_provenance)
+def _load_and_validate_pair(
+    baseline: Path, candidate: Path, *, require_provenance: bool
+) -> tuple[
+    dict[str, object],
+    dict[str, object],
+    Counter[tuple[str, str]],
+    Counter[tuple[str, str]],
+    str | None,
+]:
+    base_report, before, base_info, base_schema = _read_report(
+        baseline, check_status=require_provenance
+    )
+    cand_report, after, candidate_info, candidate_schema = _read_report(
+        candidate, check_status=require_provenance
+    )
+    if base_schema != candidate_schema:
+        raise ReportError(
+            f"Cannot compare reports with different report schemas ({base_schema} vs {candidate_schema})."
+        )
     note = None
     if base_info is None or candidate_info is None:
         missing = " and ".join(
@@ -109,16 +131,43 @@ def compare_with_provenance(
             for key in ("checker_version", "dialect", "units", "config_sha256")
             if base_info[key] != candidate_info[key]
         ]
+        if (
+            base_schema == 2
+            and "ruleset_revision" in base_info
+            and "ruleset_revision" in candidate_info
+            and base_info["ruleset_revision"] != candidate_info["ruleset_revision"]
+        ):
+            differences.append(
+                f"ruleset_revision ({base_info['ruleset_revision']} vs {candidate_info['ruleset_revision']})"
+            )
         if differences:
             raise ReportError(
                 f"Report provenance differs: {', '.join(differences)}. No comparison made."
             )
+    return base_report, cand_report, before, after, note
+
+
+def compare_with_provenance(
+    baseline: Path, candidate: Path, *, require_provenance: bool = False
+) -> tuple[list[RuleChange], str | None]:
+    _, _, before, after, note = _load_and_validate_pair(
+        baseline, candidate, require_provenance=require_provenance
+    )
     changes = [
         RuleChange(severity, rule, before[severity, rule], after[severity, rule])
         for severity, rule in sorted(before.keys() | after.keys())
         if before[severity, rule] != after[severity, rule]
     ]
     return changes, note
+
+
+def compare_findings_with_provenance(
+    baseline: Path, candidate: Path, *, require_provenance: bool = False
+) -> FindingChangeSet:
+    base_report, cand_report, _, _, note = _load_and_validate_pair(
+        baseline, candidate, require_provenance=require_provenance
+    )
+    return diff_findings(base_report, cand_report, provenance_note=note)
 
 
 def compare_reports(baseline: Path, candidate: Path) -> list[RuleChange]:

@@ -1,0 +1,10 @@
+[machine]
+dialect = "fanuc"
+units = "mm"
+safe_z = 50.0
+tool_change_z = 50.0
+
+[limits]
+x = [-9999.0, 9999.0]
+y = [-9999.0, 9999.0]
+z = [-9999.0, 9999.0]

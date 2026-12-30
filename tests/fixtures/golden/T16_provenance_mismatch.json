@@ -1,0 +1,16 @@
+{
+  "summary": {
+    "total_lines": 5,
+    "errors": 0,
+    "warnings": 0,
+    "exit_code": 0
+  },
+  "diagnostics": [],
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.2.0",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+  }
+}

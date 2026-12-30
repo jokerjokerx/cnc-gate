@@ -1,0 +1,44 @@
+{
+  "summary": {
+    "errors": 5,
+    "warnings": 2,
+    "exit_code": 1
+  },
+  "diagnostics": [
+    {
+      "severity": "ERROR",
+      "rule_id": "ERR_CUTTER_COMP_ARC_ENTRY_EXIT"
+    },
+    {
+      "severity": "ERROR",
+      "rule_id": "ERR_CUT_WITHOUT_SPINDLE"
+    },
+    {
+      "severity": "ERROR",
+      "rule_id": "ERR_CUT_WITHOUT_SPINDLE"
+    },
+    {
+      "severity": "ERROR",
+      "rule_id": "ERR_INVALID_ARC_GEOMETRY"
+    },
+    {
+      "severity": "ERROR",
+      "rule_id": "ERR_SOFT_LIMIT_EXCEEDED"
+    },
+    {
+      "severity": "WARNING",
+      "rule_id": "WARN_RAPID_BELOW_SAFE_Z"
+    },
+    {
+      "severity": "WARNING",
+      "rule_id": "WARN_RAPID_BELOW_SAFE_Z"
+    }
+  ],
+  "provenance": {
+    "schema": 1,
+    "checker_version": "0.2.1",
+    "dialect": "fanuc",
+    "units": "mm",
+    "config_sha256": "217f2c61f7b26549fc245cc69f56206766f5166a78ba959977ab7ec644357832"
+  }
+}
